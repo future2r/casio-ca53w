@@ -26,9 +26,11 @@ import name.ulbricht.casio.ca53w.watch.Key;
 import name.ulbricht.casio.ca53w.watch.Watch;
 import name.ulbricht.casio.ca53w.watch.WatchSettings;
 
-/// Renders the watch in every mode into PNG files for visual checks, without opening a window:
-/// `mvnw test -Dtest=ScreenshotTest -Dshots=<dir>`.
-@EnabledIfSystemProperty(named = "shots", matches = ".+")
+/// Renders the watch into PNG files without opening a window:
+///
+/// - `mvnw test -Dtest=ScreenshotTest -Dshots=<dir>`: every mode, for visual checks.
+/// - `mvnw test -Dtest=ScreenshotTest -Dscreenshot=docs/screenshot.png`: the picture at the top of
+///   `README.md`.
 class ScreenshotTest {
 
     /// Pixels per unit of the pictures.
@@ -40,25 +42,48 @@ class ScreenshotTest {
         void run() throws Exception;
     }
 
+    private static boolean fxStarted;
+
     private Instant now = LocalDateTime.of(2018, 6, 30, 22, 58, 50).toInstant(ZoneOffset.UTC);
     private Watch watch;
     private WatchView view;
 
     @Test
+    @EnabledIfSystemProperty(named = "screenshot", matches = ".+")
+    void renderReadmeScreenshot() throws Exception {
+        final var file = Path.of(System.getProperty("screenshot")).toAbsolutePath();
+        Files.createDirectories(file.getParent());
+        // Like the product photo: Sunday, 10:58:50 in the evening, alarm and time signal on
+        this.now = LocalDateTime.of(2018, 7, 1, 22, 58, 50).toInstant(ZoneOffset.UTC);
+        onFxThread(() -> {
+            createWatch();
+            press(Key.MODE, Key.MODE, Key.DIGIT_4, Key.MULTIPLY, Key.MODE);
+            shoot(file, true);
+        });
+    }
+
+    @Test
+    @EnabledIfSystemProperty(named = "shots", matches = ".+")
     void renderModes() throws Exception {
         final var dir = Path.of(System.getProperty("shots"));
         Files.createDirectories(dir);
-        final var started = new CompletableFuture<Void>();
-        try {
-            Platform.startup(() -> started.complete(null));
-        } catch (final IllegalStateException e) {
-            started.complete(null);
+        onFxThread(() -> shootAll(dir));
+    }
+
+    /// Runs work on the JavaFX application thread, starting the toolkit once, and waits for it.
+    private static void onFxThread(final FxWork work) throws Exception {
+        synchronized (ScreenshotTest.class) {
+            if (!fxStarted) {
+                final var started = new CompletableFuture<Void>();
+                Platform.startup(() -> started.complete(null));
+                started.get(10, TimeUnit.SECONDS);
+                fxStarted = true;
+            }
         }
-        started.get(10, TimeUnit.SECONDS);
         final var done = new CompletableFuture<Void>();
         Platform.runLater(() -> {
             try {
-                shootAll(dir);
+                work.run();
                 done.complete(null);
             } catch (final Exception e) {
                 done.completeExceptionally(e);
@@ -67,9 +92,13 @@ class ScreenshotTest {
         done.get(60, TimeUnit.SECONDS);
     }
 
-    private void shootAll(final Path dir) throws IOException {
+    private void createWatch() {
         this.watch = new Watch(() -> this.now, silent(), WatchSettings.initial(ZoneOffset.UTC));
         this.view = new WatchView(key -> { }, key -> { });
+    }
+
+    private void shootAll(final Path dir) throws IOException {
+        createWatch();
         press(Key.MODE, Key.MODE, Key.DIGIT_4, Key.MULTIPLY, Key.MODE);
         shoot(dir.resolve("time.png"), true);
         this.watch.press(Key.DIVIDE);

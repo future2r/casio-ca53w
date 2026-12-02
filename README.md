@@ -2,6 +2,8 @@
 
 Simulation of the CASIO CA-53W-1 calculator watch (module 3208) with Java 27 and JavaFX 27.
 
+![Casio CA-53W-1: the watch head showing Sunday, 10:58:50 PM, with alarm and hourly time signal on](docs/screenshot.png)
+
 The CA-53W-1 is a digital wristwatch with an 8-digit calculator, a daily alarm with hourly time
 signal, a dual time and a 1/100-second stopwatch. The simulation reproduces its behaviour as
 described in the operation guide for module 3208; it does not emulate the original firmware.
