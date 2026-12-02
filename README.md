@@ -23,6 +23,18 @@ side button `ADJ` starts and ends setting; while setting, `MODE/C` moves to the 
 The calculator, the alarm mode and any setting return to the time after three minutes without input.
 Any key stops the sounding alarm.
 
+Click the keys with the mouse, or use the PC keyboard; the numeric keypad matches the watch best.
+The window can be resized; the watch keeps its proportions.
+
+| PC key | Watch key |
+|---|---|
+| `0`–`9` | digits |
+| `,` `.` `P` | `■ PM` |
+| `+` `-` `*` `/` (numeric keypad), `X` | `+` `−` `×` `÷` |
+| `Enter` | `=` |
+| `Esc`, `M` | `MODE/C` (hold while setting to move quickly) |
+| `Space`, `A` | `ADJ` |
+
 ### Where the simulation fills gaps of the operation guides
 
 The behaviour follows the Japanese operation guide (2018) where the two guides differ. Details that
@@ -69,10 +81,8 @@ On Windows use `mvnw.cmd` instead of `./mvnw`.
 
 ## Status
 
-The behaviour of all modes is implemented and tested, without user interface yet. Still to come:
-
-1. Watch head and LCD drawn in JavaFX; mouse and PC keyboard input
-2. Buzzer sounds, saved settings, packaging
+All modes work with mouse and PC keyboard. Still to come: buzzer sounds, saved settings and window
+size, packaging.
 
 ## License
 
