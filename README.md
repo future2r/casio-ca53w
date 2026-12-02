@@ -81,8 +81,11 @@ On Windows use `mvnw.cmd` instead of `./mvnw`.
 
 ## Status
 
-All modes work with mouse and PC keyboard. Still to come: buzzer sounds, saved settings and window
-size, packaging.
+Complete: all modes with mouse and PC keyboard, the buzzer (key tone, alarm, hourly time signal,
+stopwatch signal), and packaging. The time, the alarm, the dual time, the switches and the window
+size are kept in the user preferences (`name/ulbricht/casio-ca53w`); the stopwatch starts at zero
+after every start. The watch keeps its own time: once set, it does not follow daylight saving
+changes of the computer.
 
 ## License
 

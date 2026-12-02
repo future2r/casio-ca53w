@@ -3,6 +3,7 @@ package name.ulbricht.casio.ca53w;
 import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.EnumSet;
+import java.util.prefs.Preferences;
 
 import javafx.animation.AnimationTimer;
 import javafx.application.Application;
@@ -14,7 +15,6 @@ import javafx.stage.Stage;
 
 import name.ulbricht.casio.ca53w.ui.KeyboardMapping;
 import name.ulbricht.casio.ca53w.ui.WatchView;
-import name.ulbricht.casio.ca53w.watch.Buzzer;
 import name.ulbricht.casio.ca53w.watch.Key;
 import name.ulbricht.casio.ca53w.watch.Watch;
 import name.ulbricht.casio.ca53w.watch.WatchSettings;
@@ -38,7 +38,9 @@ public final class CasioCa53wApp extends Application {
     /// ... at this interval.
     private static final long REPEAT_INTERVAL_NANOS = 120_000_000L;
 
+    private Settings settings;
     private Watch watch;
+    private WatchSettings saved;
     private WatchView view;
     private final EnumSet<Key> keysDown = EnumSet.noneOf(Key.class);
     private long modeDownSince = -1;
@@ -53,12 +55,15 @@ public final class CasioCa53wApp extends Application {
     public void start(final Stage primaryStage) {
         final var clock = InstantSource.system();
         final var zone = ZoneId.systemDefault().getRules().getOffset(clock.instant());
-        this.watch = new Watch(clock, silentBuzzer(), WatchSettings.initial(zone));
+        this.settings = new Settings(Preferences.userRoot().node("name/ulbricht/casio-ca53w"));
+        this.watch = new Watch(clock, new Beeper(), this.settings.watch(zone));
+        this.saved = this.watch.settings();
         this.view = new WatchView(this::press, this::release);
 
         final var root = new StackPane(this.view);
-        final var scene = new Scene(root, WatchView.WIDTH * INITIAL_SCALE, WatchView.HEIGHT * INITIAL_SCALE,
-                BACKGROUND);
+        final var scene = new Scene(root, this.settings.width(WatchView.WIDTH * INITIAL_SCALE),
+                this.settings.height(WatchView.HEIGHT * INITIAL_SCALE), BACKGROUND);
+        primaryStage.setOnHidden(event -> this.settings.saveWindow(scene.getWidth(), scene.getHeight()));
         bindScale(root);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> KeyboardMapping.of(event.getCode()).ifPresent(key -> {
             event.consume();
@@ -122,26 +127,10 @@ public final class CasioCa53wApp extends Application {
         }
         this.watch.tick();
         this.view.show(this.watch.display(), now / BLINK_NANOS % 2 == 0);
-    }
-
-    /// No sound yet.
-    private static Buzzer silentBuzzer() {
-        return new Buzzer() {
-            @Override
-            public void click() {
-            }
-
-            @Override
-            public void signal() {
-            }
-
-            @Override
-            public void elapsed() {
-            }
-
-            @Override
-            public void alarm(final boolean on) {
-            }
-        };
+        final var current = this.watch.settings();
+        if (!current.equals(this.saved)) {
+            this.settings.saveWatch(current);
+            this.saved = current;
+        }
     }
 }
