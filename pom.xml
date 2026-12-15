@@ -6,7 +6,7 @@
 
     <groupId>name.ulbricht</groupId>
     <artifactId>casio-ca53w</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
 
     <name>Casio CA-53W-1</name>
     <description>Simulation of the CASIO CA-53W-1 calculator watch (module 3208)</description>
@@ -32,7 +32,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-12-01T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-15T12:26:51Z</project.build.outputTimestamp>
 
         <!-- Java -->
         <maven.compiler.release>27</maven.compiler.release>
