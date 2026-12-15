@@ -6,7 +6,7 @@
 
     <groupId>name.ulbricht</groupId>
     <artifactId>casio-ca53w</artifactId>
-    <version>1.0.0</version>
+    <version>1.0.1-SNAPSHOT</version>
 
     <name>Casio CA-53W-1</name>
     <description>Simulation of the CASIO CA-53W-1 calculator watch (module 3208)</description>
@@ -32,7 +32,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-12-15T12:26:51Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-15T12:27:08Z</project.build.outputTimestamp>
 
         <!-- Java -->
         <maven.compiler.release>27</maven.compiler.release>
@@ -76,7 +76,7 @@
         <jlink.options>"--add-options=${jvm.options}"</jlink.options>
         <app.name>Casio CA-53W-1</app.name>
         <!-- jpackage accepts only numeric versions -->
-        <app.version>1.0.0</app.version>
+        <app.version>1.0.1</app.version>
         <!-- jpackage icon arguments, set in the platform profiles of projects with an icon; empty: the Java icon -->
         <app.icon.args/>
         <!-- the files of the application folder that the ZIP marks as executable (Ant patterns, comma-separated) -->
