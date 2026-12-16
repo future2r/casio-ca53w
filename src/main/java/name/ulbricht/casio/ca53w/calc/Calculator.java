@@ -32,7 +32,7 @@ public final class Calculator {
         OPERATOR,
         /// The `=` key.
         EQUALS,
-        /// A correction with `MODE/C` while entering a number.
+        /// A correction with `MODE/C` while entering the second number of an operation.
         CORRECTION
     }
 
@@ -107,12 +107,16 @@ public final class Calculator {
                     this.pending = operator;
                 }
             }
-            case CORRECTION -> this.pending = operator;
+            case CORRECTION -> {
+                // The number to correct is dropped; the operator applies to the result before it
+                this.value = this.accumulator;
+                this.pending = operator;
+            }
             default -> {
                 this.constant = null;
                 this.constantOperator = null;
                 final var current = current();
-                final var result = this.pending != null && this.accumulator != null && this.last == Last.DIGIT
+                final var result = this.pending != null
                         ? calculate(this.accumulator, this.pending, current)
                         : current;
                 if (result == null) {
@@ -136,7 +140,7 @@ public final class Calculator {
         final BigDecimal result;
         if (this.constant != null) {
             result = calculate(current, this.constantOperator, this.constant);
-        } else if (this.pending != null && this.accumulator != null) {
+        } else if (this.pending != null) {
             result = calculate(this.accumulator, this.pending, current);
         } else {
             result = current;
@@ -156,7 +160,7 @@ public final class Calculator {
     /// @return `false` if the calculator was already cleared, so that nothing happened
     public boolean clear() {
         if (this.overflow != null) {
-            // Continue with the shown leading digits
+            // Continue with the leading digits, the one that E has covered included
             this.value = this.overflow.signum() == 0 ? BigDecimal.ZERO : this.overflow.stripTrailingZeros();
             this.overflow = null;
             this.accumulator = null;
@@ -168,7 +172,8 @@ public final class Calculator {
         if (this.last == Last.DIGIT && (this.pending != null || this.constant != null)) {
             this.entry = null;
             this.value = BigDecimal.ZERO;
-            this.last = Last.CORRECTION;
+            // With a constant the 0 shown works like a result
+            this.last = this.constant != null ? Last.EQUALS : Last.CORRECTION;
             return true;
         }
         if (isCleared()) {
@@ -184,12 +189,11 @@ public final class Calculator {
         return true;
     }
 
-    /// Tells whether the calculator is cleared: `0.` without any pending operation or constant.
+    /// Tells whether the calculator is cleared: nothing has been entered since the start or a full clear.
     ///
     /// @return whether everything is cleared
     public boolean isCleared() {
-        return this.overflow == null && this.entry == null && this.pending == null && this.constant == null
-                && this.value.signum() == 0;
+        return this.last == Last.NONE;
     }
 
     /// Returns what the LCD shows.
@@ -226,12 +230,9 @@ public final class Calculator {
         final var exact = operator.apply(left, right);
         final var cut = cut(exact);
         if (cut == null) {
-            // The leading digits with the decimal point at 10⁸; still too large numbers are shifted further
-            var shifted = cut(exact.movePointLeft(OVERFLOW_SHIFT));
-            for (var shift = OVERFLOW_SHIFT + 1; shifted == null; shift++) {
-                shifted = cut(exact.movePointLeft(shift));
-            }
-            this.overflow = shifted;
+            // The leading digits with the decimal point at 10⁸; they always fit, because no result of
+            // two numbers of the display has more than 16 digits (15 if negative)
+            this.overflow = cut(exact.movePointLeft(OVERFLOW_SHIFT));
             return null;
         }
         return cut.signum() == 0 ? BigDecimal.ZERO : cut.stripTrailingZeros();

@@ -17,7 +17,7 @@ side button `ADJ` starts and ends setting; while setting, `MODE/C` moves to the 
 | Mode | Keys |
 |---|---|
 | Time | Hold `÷`: calendar (year, month-day). `ADJ`: set the time: `0` resets the seconds (30 s and more round up), `+` switches 12/24 hours, `MODE/C` moves through hour, minute, year, month and day, the digit keys enter them, `■ PM` switches AM/PM |
-| Calculator | Eight digits, `■ PM` is the decimal point. Press an operator twice for a constant (`K`). `MODE/C` clears the entry, a second press everything, a third goes on to the next mode. `ADJ` switches the key tone |
+| Calculator | Eight digits, `■ PM` is the decimal point. Press an operator twice for a constant (`K`). `MODE/C` clears a wrong number in a calculation, then everything; when nothing is left to clear, it leaves the calculator. `ADJ` switches the key tone |
 | Alarm | `4`: alarm on/off. `×`: hourly time signal on/off. Hold `0` and `+`: sound check. `ADJ`: set the alarm time; this switches the alarm on |
 | Dual time | `ADJ`: set the hour and minute; the seconds follow the time |
 | Stopwatch | `+`: start/stop. `0`: lap time while running, release the lap time, reset when stopped. Hold `÷`: hours |
@@ -43,8 +43,20 @@ The behaviour follows the Japanese operation guide (2018) where the two guides d
 neither guide describes are filled in as follows:
 
 - The calculator cuts digits that do not fit instead of rounding; division by zero shows `0.` and `E`.
-  While `E` is shown, the operator sign is hidden. A single operator key ends a constant calculation.
+  While `E` is shown, the operator sign is hidden unless a constant is set. A single operator key ends
+  a constant calculation. An operator key after clearing a wrong number applies to the result before it,
+  in a constant calculation to the `0` shown.
+- `E` covers the eighth digit of the result; continuing with `MODE/C` uncovers it.
+- The stopwatch starts again at zero after 23:59'59.99 and keeps running. It measures with the clock of
+  the computer: setting that clock changes a running measurement.
+- The time goes on while it is set, also the minutes; `0` for the seconds keeps the values entered.
+  An alarm or time signal due at the minute reached by rounding up with `0` does not sound.
+- `■ PM` still switches AM/PM when the minutes have been entered and the date, which does not show it,
+  blinks.
+- The dual time is independent of the time: setting the time does not change it. Only `0` for the
+  seconds moves both when it rounds up.
 - Setting the alarm time switches the alarm on.
+- The automatic return drops the values of a setting that was not ended with `ADJ`.
 - Values that do not exist after setting are corrected: hours and minutes to their maximum, the month
   to 1 to 12, the day to the last day of the month.
 - The calendar shows month and day without leading zeros; while setting, all digits are shown.
@@ -137,8 +149,8 @@ of moving the tag.
 Complete: all modes with mouse and PC keyboard, the buzzer (key tone, alarm, hourly time signal,
 stopwatch signal), and packaging. The time, the alarm, the dual time, the switches and the window
 size are kept in the user preferences (`name/ulbricht/casio-ca53w`); the stopwatch starts at zero
-after every start. The watch keeps its own time: once set, it does not follow daylight saving
-changes of the computer.
+after every start. The watch keeps its own time: as soon as any setting has been changed, it
+does not follow daylight saving changes of the computer.
 
 ## License
 

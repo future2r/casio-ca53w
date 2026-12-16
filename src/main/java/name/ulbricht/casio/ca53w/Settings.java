@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
@@ -38,19 +39,28 @@ final class Settings {
     /// @return the state
     WatchSettings watch(final ZoneOffset zone) {
         final var initial = WatchSettings.initial(zone);
+        return new WatchSettings(
+                Duration.ofMillis(this.node.getLong(OFFSET, initial.offset().toMillis())),
+                this.node.getBoolean(HOUR24, initial.hour24()),
+                alarm(initial.alarm()),
+                this.node.getBoolean(ALARM_ON, initial.alarmOn()),
+                this.node.getBoolean(SIGNAL_ON, initial.signalOn()),
+                dualOffset(initial.dualOffset()),
+                this.node.getBoolean(KEY_TONE, initial.keyTone()));
+    }
+
+    private LocalTime alarm(final LocalTime initial) {
         try {
-            return new WatchSettings(
-                    Duration.ofMillis(this.node.getLong(OFFSET, initial.offset().toMillis())),
-                    this.node.getBoolean(HOUR24, initial.hour24()),
-                    LocalTime.parse(this.node.get(ALARM, initial.alarm().toString())),
-                    this.node.getBoolean(ALARM_ON, initial.alarmOn()),
-                    this.node.getBoolean(SIGNAL_ON, initial.signalOn()),
-                    Duration.ofMinutes(this.node.getInt(DUAL_OFFSET, (int) initial.dualOffset().toMinutes())),
-                    this.node.getBoolean(KEY_TONE, initial.keyTone()));
-        } catch (final IllegalArgumentException | DateTimeParseException e) {
-            System.err.println("Cannot read settings " + this.node.absolutePath() + ": " + e);
+            return LocalTime.parse(this.node.get(ALARM, initial.toString())).truncatedTo(ChronoUnit.MINUTES);
+        } catch (final DateTimeParseException e) {
+            System.err.println("Cannot read setting " + ALARM + ": " + e.getMessage());
             return initial;
         }
+    }
+
+    private Duration dualOffset(final Duration initial) {
+        final var offset = Duration.ofMinutes(this.node.getInt(DUAL_OFFSET, (int) initial.toMinutes()));
+        return offset.isNegative() || offset.compareTo(Duration.ofDays(1)) >= 0 ? initial : offset;
     }
 
     /// Stores the state of the watch.
@@ -70,17 +80,19 @@ final class Settings {
     /// Returns the stored width of the window content.
     ///
     /// @param initial the width if none is stored
+    /// @param max     the largest width that fits on the screen
     /// @return the width in pixels
-    double width(final double initial) {
-        return this.node.getDouble(WIDTH, initial);
+    double width(final double initial, final double max) {
+        return Math.min(this.node.getDouble(WIDTH, initial), max);
     }
 
     /// Returns the stored height of the window content.
     ///
     /// @param initial the height if none is stored
+    /// @param max     the largest height that fits on the screen
     /// @return the height in pixels
-    double height(final double initial) {
-        return this.node.getDouble(HEIGHT, initial);
+    double height(final double initial, final double max) {
+        return Math.min(this.node.getDouble(HEIGHT, initial), max);
     }
 
     /// Stores the size of the window content.

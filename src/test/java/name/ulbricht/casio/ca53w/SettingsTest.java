@@ -38,18 +38,37 @@ class SettingsTest {
     }
 
     @Test
-    void unreadableValuesGiveTheInitialState() {
+    void unreadableValuesGetTheirInitialValue() {
+        final var dual = Duration.ofMinutes(90);
+        this.settings.saveWatch(new WatchSettings(Duration.ofHours(5), true, LocalTime.of(21, 5), true, true, dual,
+                false));
         this.node.put("alarm.time", "25:99");
-        assertEquals(WatchSettings.initial(ZoneOffset.UTC), this.settings.watch(ZoneOffset.UTC));
-        this.node.put("alarm.time", "07:00:30");
-        assertEquals(WatchSettings.initial(ZoneOffset.UTC), this.settings.watch(ZoneOffset.UTC));
+        assertEquals(new WatchSettings(Duration.ofHours(5), true, LocalTime.of(7, 0), true, true, dual, false),
+                this.settings.watch(ZoneOffset.UTC));
+        for (final var minutes : new int[] {-1, 1440}) {
+            this.node.putInt("dualtime.offset", minutes);
+            assertEquals(Duration.ZERO, this.settings.watch(ZoneOffset.UTC).dualOffset());
+        }
+    }
+
+    @Test
+    void secondsOfTheAlarmAreDropped() {
+        this.node.put("alarm.time", "08:15:30");
+        assertEquals(LocalTime.of(8, 15), this.settings.watch(ZoneOffset.UTC).alarm());
     }
 
     @Test
     void windowSizeSurvives() {
-        assertEquals(432.0, this.settings.width(432));
+        assertEquals(432.0, this.settings.width(432, 2000));
         this.settings.saveWindow(500, 600);
-        assertEquals(500.0, this.settings.width(432));
-        assertEquals(600.0, this.settings.height(518));
+        assertEquals(500.0, this.settings.width(432, 2000));
+        assertEquals(600.0, this.settings.height(518, 1000));
+    }
+
+    @Test
+    void windowSizeIsLimitedToTheScreen() {
+        this.settings.saveWindow(2500, 1400);
+        assertEquals(1870.0, this.settings.width(432, 1870));
+        assertEquals(990.0, this.settings.height(518, 990));
     }
 }

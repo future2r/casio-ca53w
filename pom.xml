@@ -68,7 +68,7 @@
         <!-- JVM options for tests, exec:exec and the packaged launcher (may be empty) -->
         <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
         <!-- additional JVM options for the tests only (may be empty) -->
-        <test.jvm.options>--add-reads ${main.module}=java.desktop -Djava.util.prefs.PreferencesFactory=name.ulbricht.casio.ca53w.InMemoryPreferencesFactory --add-opens name.ulbricht.casio.ca53w/name.ulbricht.casio.ca53w=java.prefs</test.jvm.options>
+        <test.jvm.options>-Djava.util.prefs.PreferencesFactory=name.ulbricht.casio.ca53w.InMemoryPreferencesFactory --add-opens name.ulbricht.casio.ca53w/name.ulbricht.casio.ca53w=java.prefs</test.jvm.options>
         <!-- Modules for the runtime image: the main module plus service providers it needs -->
         <jlink.modules>${main.module}</jlink.modules>
         <!-- further jlink options; empty if jvm.options is empty -->
@@ -76,7 +76,7 @@
         <app.name>Casio CA-53W-1</app.name>
         <!-- jpackage accepts only numeric versions -->
         <app.version>1.0.1</app.version>
-        <!-- jpackage icon arguments, set in the platform profiles of projects with an icon; empty: the Java icon -->
+        <!-- jpackage icon arguments, set in the platform profiles; empty: the Java icon -->
         <app.icon.args/>
         <!-- the files of the application folder that the ZIP marks as executable (Ant patterns, comma-separated) -->
         <app.executables>*/bin/*,*/lib/runtime/bin/**,*/lib/runtime/lib/jspawnhelper,*/lib/runtime/lib/jexec,*.app/Contents/MacOS/*,*.app/Contents/runtime/Contents/Home/bin/**,*.app/Contents/runtime/Contents/Home/lib/jspawnhelper</app.executables>
@@ -314,6 +314,10 @@
                     <doclint>all</doclint>
                     <failOnWarnings>true</failOnWarnings>
                     <quiet>true</quiet>
+                    <!-- also packages the module does not export -->
+                    <additionalOptions>
+                        <additionalOption>--show-packages=all</additionalOption>
+                    </additionalOptions>
                 </configuration>
                 <executions>
                     <execution>

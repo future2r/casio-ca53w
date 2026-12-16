@@ -141,6 +141,9 @@ class CalculatorTest {
 
     @Test
     void wrongOperatorIsCorrected() {
+        check("12+-", "- 12.");
+        check("3=", "9.");
+        press("C");
         check("12+-*", "× 12.");
         check("3=", "36.");
     }
@@ -162,6 +165,26 @@ class CalculatorTest {
     void wrongNumberInConstantCalculationIsCorrected() {
         press("7++11");
         check("C10=", "K + 17.");
+    }
+
+    @Test
+    void operatorAfterCorrectionAppliesToTheFirstNumber() {
+        check("12+75C*", "× 12.");
+        check("3=", "36.");
+        press("C");
+        check("12+75C++", "K + 12.");
+        check("3=", "K + 15.");
+    }
+
+    @Test
+    void operatorAfterCorrectionEndsTheConstant() {
+        check("7++11C*", "× 0.");
+        check("3=", "0.");
+    }
+
+    @Test
+    void errorKeepsTheConstant() {
+        check("99999999++1=", "K + 1.0000000 E");
     }
 
     @Test
@@ -202,6 +225,15 @@ class CalculatorTest {
     }
 
     @Test
+    void largestResultsFit() {
+        check("99999999*99999999=", "99999998. E");
+        press("CC");
+        check("0-9999999*99999999=", "-9999998. E");
+        press("CC");
+        check("99999999/.0000001=", "9999999.9 E");
+    }
+
+    @Test
     void negativeOverflow() {
         check("0-9999999-1=", "-0.100000 E");
     }
@@ -234,6 +266,10 @@ class CalculatorTest {
     @Test
     void divisionByZeroIsAnError() {
         check("5/0=", "0. E");
+        // As after every error: once to continue, twice for a new calculation
+        assertTrue(this.calculator.clear());
+        assertTrue(this.calculator.clear());
+        assertFalse(this.calculator.clear());
     }
 
     @Test

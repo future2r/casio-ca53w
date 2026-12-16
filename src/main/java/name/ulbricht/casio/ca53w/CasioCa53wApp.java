@@ -2,20 +2,20 @@ package name.ulbricht.casio.ca53w;
 
 import java.time.InstantSource;
 import java.time.ZoneId;
-import java.util.EnumSet;
 import java.util.prefs.Preferences;
 
 import javafx.animation.AnimationTimer;
 import javafx.application.Application;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.stage.Screen;
 import javafx.stage.Stage;
 
-import name.ulbricht.casio.ca53w.ui.KeyboardMapping;
 import name.ulbricht.casio.ca53w.ui.WatchView;
-import name.ulbricht.casio.ca53w.watch.Key;
 import name.ulbricht.casio.ca53w.watch.Watch;
 import name.ulbricht.casio.ca53w.watch.WatchSettings;
 
@@ -26,25 +26,20 @@ public final class CasioCa53wApp extends Application {
     /// Initial scale of the drawing: pixels per unit (tenth of a millimetre).
     private static final double INITIAL_SCALE = 1.2;
 
+    /// Room for the title bar and the borders of the window in pixels.
+    private static final double WINDOW_FRAME = 50;
+
     /// Background around the watch.
     private static final Color BACKGROUND = Color.web("#1b1b1c");
 
     /// Blinking digits change their phase after this many nanoseconds.
     private static final long BLINK_NANOS = 500_000_000L;
 
-    /// Holding `MODE/C` while setting repeats it after this delay ...
-    private static final long REPEAT_DELAY_NANOS = 600_000_000L;
-
-    /// ... at this interval.
-    private static final long REPEAT_INTERVAL_NANOS = 120_000_000L;
-
     private Settings settings;
     private Watch watch;
     private WatchSettings saved;
     private WatchView view;
-    private final EnumSet<Key> keysDown = EnumSet.noneOf(Key.class);
-    private long modeDownSince = -1;
-    private long nextRepeat;
+    private KeyInput keys;
 
     /// Creates the application; called by the JavaFX launcher.
     public CasioCa53wApp() {
@@ -58,25 +53,25 @@ public final class CasioCa53wApp extends Application {
         this.settings = new Settings(Preferences.userRoot().node("name/ulbricht/casio-ca53w"));
         this.watch = new Watch(clock, new Beeper(), this.settings.watch(zone));
         this.saved = this.watch.settings();
-        this.view = new WatchView(this::press, this::release);
+        this.keys = new KeyInput(this.watch, (key, pressed) -> this.view.setPressed(key, pressed), System::nanoTime);
+        this.view = new WatchView(this.keys::press, this.keys::release);
 
         final var root = new StackPane(this.view);
-        final var scene = new Scene(root, this.settings.width(WatchView.WIDTH * INITIAL_SCALE),
-                this.settings.height(WatchView.HEIGHT * INITIAL_SCALE), BACKGROUND);
+        // The size may have been stored on a larger screen
+        final var screen = Screen.getPrimary().getVisualBounds();
+        final var scene = new Scene(root,
+                this.settings.width(WatchView.WIDTH * INITIAL_SCALE, screen.getWidth() - WINDOW_FRAME),
+                this.settings.height(WatchView.HEIGHT * INITIAL_SCALE, screen.getHeight() - WINDOW_FRAME),
+                BACKGROUND);
         primaryStage.setOnHidden(event -> this.settings.saveWindow(scene.getWidth(), scene.getHeight()));
-        bindScale(root);
-        scene.addEventFilter(KeyEvent.KEY_PRESSED, event -> KeyboardMapping.of(event.getCode()).ifPresent(key -> {
-            event.consume();
-            if (!this.keysDown.contains(key)) {
-                this.view.setPressed(key, true);
-                press(key);
+        bindScale(root, this.view);
+        scene.addEventFilter(KeyEvent.KEY_PRESSED, this.keys::keyPressed);
+        scene.addEventFilter(KeyEvent.KEY_RELEASED, this.keys::keyReleased);
+        primaryStage.focusedProperty().addListener((property, before, focused) -> {
+            if (!focused) {
+                this.keys.releaseAll();
             }
-        }));
-        scene.addEventFilter(KeyEvent.KEY_RELEASED, event -> KeyboardMapping.of(event.getCode()).ifPresent(key -> {
-            event.consume();
-            this.view.setPressed(key, false);
-            release(key);
-        }));
+        });
 
         primaryStage.setScene(scene);
         primaryStage.setTitle("Casio CA-53W-1");
@@ -93,38 +88,20 @@ public final class CasioCa53wApp extends Application {
     }
 
     /// Keeps the drawing as large as the window allows, in its proportions.
-    private void bindScale(final StackPane root) {
+    static void bindScale(final Region root, final Node content) {
         final Runnable rescale = () -> {
             final var scale = Math.min(root.getWidth() / WatchView.WIDTH, root.getHeight() / WatchView.HEIGHT);
-            this.view.setScaleX(scale);
-            this.view.setScaleY(scale);
+            content.setScaleX(scale);
+            content.setScaleY(scale);
         };
         root.widthProperty().addListener((property, before, after) -> rescale.run());
         root.heightProperty().addListener((property, before, after) -> rescale.run());
-    }
-
-    private void press(final Key key) {
-        this.keysDown.add(key);
-        if (key == Key.MODE) {
-            this.modeDownSince = System.nanoTime();
-            this.nextRepeat = this.modeDownSince + REPEAT_DELAY_NANOS;
-        }
-        this.watch.press(key);
-    }
-
-    private void release(final Key key) {
-        this.keysDown.remove(key);
-        if (key == Key.MODE) {
-            this.modeDownSince = -1;
-        }
-        this.watch.release(key);
+        // The scene has already given the root its size
+        rescale.run();
     }
 
     private void update(final long now) {
-        if (this.modeDownSince >= 0 && this.watch.isSetting() && now >= this.nextRepeat) {
-            this.watch.press(Key.MODE);
-            this.nextRepeat = now + REPEAT_INTERVAL_NANOS;
-        }
+        this.keys.repeat();
         this.watch.tick();
         this.view.show(this.watch.display(), now / BLINK_NANOS % 2 == 0);
         final var current = this.watch.settings();

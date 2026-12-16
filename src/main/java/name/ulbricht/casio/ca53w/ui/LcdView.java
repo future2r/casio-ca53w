@@ -132,7 +132,7 @@ final class LcdView extends Group {
         this.indicators.put(Indicator.AM, text("AM", 14, 36, 10));
         this.indicators.put(Indicator.PM, text("PM", 14, 36, 10));
         final var bars = new Group();
-        for (var bar = 0; bar < 4; bar++) {
+        for (var bar = 0; bar < 5; bar++) {
             final var height = bar == 0 ? 7 : 10;
             bars.getChildren().add(new Rectangle(34 + bar * 4.5, 22 - height, 3, height));
         }
@@ -144,11 +144,10 @@ final class LcdView extends Group {
         bell.setFill(LIT);
         this.indicators.put(Indicator.SIGNAL, bell);
         this.indicators.put(Indicator.CONSTANT, text("K", 90, 30, 13));
-        this.indicators.put(Indicator.ADD, operatorBox("M 4 7 H 12 M 8 3 V 11"));
-        this.indicators.put(Indicator.SUBTRACT, operatorBox("M 4 7 H 12"));
-        this.indicators.put(Indicator.MULTIPLY, operatorBox("M 5 4 L 11 10 M 11 4 L 5 10"));
-        this.indicators.put(Indicator.DIVIDE, operatorBox("M 4 7 H 12 M 8 3.5 V 4.5 M 8 9.5 V 10.5"));
-        this.indicators.put(Indicator.ERROR, text("E", 228, 30, 13));
+        this.indicators.put(Indicator.DIVIDE, operatorBox("M 4 7 H 12 M 8 3.5 V 4.5 M 8 9.5 V 10.5", 112));
+        this.indicators.put(Indicator.MULTIPLY, operatorBox("M 5 4 L 11 10 M 11 4 L 5 10", 130));
+        this.indicators.put(Indicator.SUBTRACT, operatorBox("M 4 7 H 12", 148));
+        this.indicators.put(Indicator.ADD, operatorBox("M 4 7 H 12 M 8 3 V 11", 166));
         for (final var node : this.indicators.values()) {
             node.setVisible(false);
             getChildren().add(node);
@@ -163,7 +162,7 @@ final class LcdView extends Group {
     }
 
     /// The sign of an operation: a dark box with the sign cut out, as on the LCD.
-    private static Node operatorBox(final String sign) {
+    private static Node operatorBox(final String sign, final double x) {
         final var box = new Rectangle(0, 0, 16, 14);
         box.setFill(LIT);
         final var path = new SVGPath();
@@ -171,7 +170,7 @@ final class LcdView extends Group {
         path.setStroke(BACKGROUND);
         path.setStrokeWidth(2);
         final var group = new Group(box, path);
-        group.setLayoutX(150);
+        group.setLayoutX(x);
         group.setLayoutY(14);
         return group;
     }

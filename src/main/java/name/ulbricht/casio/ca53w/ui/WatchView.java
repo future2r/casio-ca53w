@@ -18,7 +18,6 @@ import javafx.scene.text.Font;
 import javafx.scene.text.FontPosture;
 import javafx.scene.text.FontWeight;
 import javafx.scene.text.Text;
-import javafx.scene.text.TextAlignment;
 
 import name.ulbricht.casio.ca53w.watch.Display;
 import name.ulbricht.casio.ca53w.watch.Key;
@@ -250,7 +249,6 @@ public final class WatchView extends Group {
         final var text = new Text(x, y, content);
         text.setFont(font);
         text.setFill(color);
-        text.setTextAlignment(TextAlignment.LEFT);
         return text;
     }
 }

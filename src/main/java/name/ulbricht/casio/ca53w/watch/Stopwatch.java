@@ -29,7 +29,7 @@ final class Stopwatch {
         if (this.started == null) {
             this.started = this.clock.instant();
         } else {
-            this.accumulated = this.accumulated.plus(Duration.between(this.started, this.clock.instant()));
+            this.accumulated = total();
             this.started = null;
         }
     }
@@ -54,11 +54,17 @@ final class Stopwatch {
     ///
     /// @return the time, below 24 hours
     Duration elapsed() {
-        var total = this.accumulated;
-        if (this.started != null) {
-            total = total.plus(Duration.between(this.started, this.clock.instant()));
+        return Duration.ofNanos(total().toNanos() % RANGE.toNanos());
+    }
+
+    /// The measured time without the limit of 24 hours. A clock set back to before the start counts as
+    /// no time, so that the result is never negative.
+    private Duration total() {
+        if (this.started == null) {
+            return this.accumulated;
         }
-        return Duration.ofNanos(total.toNanos() % RANGE.toNanos());
+        final var running = Duration.between(this.started, this.clock.instant());
+        return running.isNegative() ? this.accumulated : this.accumulated.plus(running);
     }
 
     /// Returns the time on the display: the lap time while one is shown, otherwise the measured time.

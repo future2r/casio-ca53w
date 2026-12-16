@@ -8,8 +8,8 @@ import java.util.prefs.PreferencesFactory;
 /// in the POM).
 public final class InMemoryPreferencesFactory implements PreferencesFactory {
 
-    private static Preferences userRoot = new InMemoryPreferences(null, "");
-    private static Preferences systemRoot = new InMemoryPreferences(null, "");
+    private static final Preferences USER_ROOT = new InMemoryPreferences(null, "");
+    private static final Preferences SYSTEM_ROOT = new InMemoryPreferences(null, "");
 
     /// Created by [Preferences] through reflection.
     public InMemoryPreferencesFactory() {
@@ -17,17 +17,11 @@ public final class InMemoryPreferencesFactory implements PreferencesFactory {
 
     @Override
     public Preferences userRoot() {
-        return userRoot;
+        return USER_ROOT;
     }
 
     @Override
     public Preferences systemRoot() {
-        return systemRoot;
-    }
-
-    /// Replaces both trees with empty ones; call it before each test for isolation.
-    public static void reset() {
-        userRoot = new InMemoryPreferences(null, "");
-        systemRoot = new InMemoryPreferences(null, "");
+        return SYSTEM_ROOT;
     }
 }

@@ -9,7 +9,7 @@ public enum Indicator {
     /// `PM` after noon in the 12-hour format.
     PM,
 
-    /// The alarm-on mark (four bars).
+    /// The alarm-on mark (five bars).
     ALARM,
 
     /// The bell of the hourly time signal.
@@ -28,8 +28,5 @@ public enum Indicator {
     MULTIPLY,
 
     /// The sign of a pending division.
-    DIVIDE,
-
-    /// `E`: the calculation overflowed.
-    ERROR
+    DIVIDE
 }

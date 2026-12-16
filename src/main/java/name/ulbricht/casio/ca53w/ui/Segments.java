@@ -38,7 +38,7 @@ final class Segments {
 
     /// Returns the segments of a character of the main line.
     ///
-    /// @param c a digit, `-` or a blank
+    /// @param c a digit, `-`, `E` or a blank
     /// @return the bit mask of the lit segments
     /// @throws IllegalArgumentException for other characters
     static int digit(final char c) {
@@ -54,6 +54,7 @@ final class Segments {
             case '8' -> bits(A, B, C, D, E, F, G);
             case '9' -> bits(A, B, C, D, F, G);
             case '-' -> bits(G);
+            case 'E' -> bits(A, D, E, F, G);
             case ' ' -> 0;
             default -> throw new IllegalArgumentException("No LCD digit: '" + c + "'");
         };
@@ -103,7 +104,7 @@ final class Segments {
         final var right = x + width;
         final var bottom = y + height;
         final var centre = x + width / 2;
-        final double[] points = switch (segment) {
+        final var points = switch (segment) {
             case A -> horizontal(x + gap, right - gap, y + half, t);
             case G -> horizontal(x + gap, right - gap, middle, t);
             case D -> horizontal(x + gap, right - gap, bottom - half, t);

@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 
 import name.ulbricht.casio.ca53w.calc.Calculator;
 import name.ulbricht.casio.ca53w.calc.Operator;
@@ -67,8 +68,9 @@ public final class Watch {
     /// The values being set and the blinking field; the hour as shown, 1 to 12 or 0 to 23.
     private static final class Setting {
 
-        private final Mode target;
         private final List<Field> fields;
+        /// The minute of the running time that the values belong to.
+        private LocalDateTime runningMinute;
         private int index;
         private int hour;
         private int minute;
@@ -77,13 +79,21 @@ public final class Watch {
         private int month;
         private int day;
 
-        Setting(final Mode target, final List<Field> fields) {
-            this.target = target;
+        Setting(final List<Field> fields, final LocalDateTime runningMinute) {
             this.fields = fields;
+            this.runningMinute = runningMinute;
         }
 
         Field field() {
             return this.fields.get(this.index);
+        }
+
+        /// Tells whether the blinking field starts the time or the date, so that neither is half entered.
+        boolean atStartOfEntry() {
+            return switch (field()) {
+                case SECONDS, HOUR_TENS, YEAR_TENS -> true;
+                default -> false;
+            };
         }
 
         void advance() {
@@ -129,7 +139,7 @@ public final class Watch {
     private Setting setting;
     private Instant lastInput;
     private Instant lastTick;
-    private Duration lastElapsed;
+    private Duration lastElapsed = Duration.ZERO;
     private Instant alarmUntil;
     private boolean monitor;
 
@@ -150,6 +160,7 @@ public final class Watch {
         this.dualOffset = settings.dualOffset();
         this.keyTone = settings.keyTone();
         this.lastInput = clock.instant();
+        this.lastTick = this.lastInput;
     }
 
     /// Returns the state that survives a restart.
@@ -174,6 +185,13 @@ public final class Watch {
         return this.setting != null;
     }
 
+    /// Tells whether the alarm sounds; then the next key only stops it.
+    ///
+    /// @return whether the alarm sounds
+    public boolean isAlarmSounding() {
+        return this.alarmUntil != null;
+    }
+
     /// Returns the time of the watch.
     ///
     /// @return the date and time shown in the time mode
@@ -185,17 +203,18 @@ public final class Watch {
     ///
     /// @param key the key
     public void press(final Key key) {
-        this.held.add(key);
         this.lastInput = this.clock.instant();
-        if (this.alarmUntil != null) {
+        if (isAlarmSounding()) {
             stopAlarm();
             return;
         }
+        this.held.add(key);
         if (this.mode == Mode.ALARM && this.setting == null
                 && (key == Key.DIGIT_0 && this.held.contains(Key.ADD)
                         || key == Key.ADD && this.held.contains(Key.DIGIT_0))) {
             // Sound check while 0 and + are held together
             this.monitor = true;
+            this.operated = true;
             this.buzzer.alarm(true);
             return;
         }
@@ -226,7 +245,7 @@ public final class Watch {
         this.held.remove(key);
         if (this.monitor && (key == Key.DIGIT_0 || key == Key.ADD)) {
             this.monitor = false;
-            this.buzzer.alarm(false);
+            stopAlarm();
         }
     }
 
@@ -234,38 +253,42 @@ public final class Watch {
     /// returns to the time mode after a while without input. Call it about every 10 ms.
     public void tick() {
         final var instant = this.clock.instant();
-        if (this.alarmUntil != null && !instant.isBefore(this.alarmUntil)) {
+        // A clock set back must not prolong the alarm or put off the return to the time
+        if (this.lastInput.isAfter(instant)) {
+            this.lastInput = instant;
+        }
+        if (isAlarmSounding() && (!instant.isBefore(this.alarmUntil)
+                || Duration.between(instant, this.alarmUntil).compareTo(ALARM_LENGTH) > 0)) {
             stopAlarm();
         }
-        if (this.lastTick != null) {
-            final var gap = Duration.between(this.lastTick, instant);
-            final var previous = LocalDateTime.ofInstant(this.lastTick.plus(this.offset), ZoneOffset.UTC);
-            final var minute = now().truncatedTo(ChronoUnit.MINUTES);
-            if (!gap.isNegative() && gap.compareTo(MAX_TICK_GAP) <= 0 && previous.isBefore(minute)) {
-                if (this.alarmOn && minute.toLocalTime().equals(this.alarm)) {
-                    this.alarmUntil = instant.plus(ALARM_LENGTH);
-                    this.buzzer.alarm(true);
-                } else if (this.signalOn && minute.getMinute() == 0) {
-                    this.buzzer.signal();
-                }
+        final var gap = Duration.between(this.lastTick, instant);
+        final var continuous = !gap.isNegative() && gap.compareTo(MAX_TICK_GAP) <= 0;
+        final var previous = LocalDateTime.ofInstant(this.lastTick.plus(this.offset), ZoneOffset.UTC);
+        final var minute = runningMinute();
+        if (continuous && previous.isBefore(minute)) {
+            if (this.alarmOn && minute.toLocalTime().equals(this.alarm)) {
+                this.alarmUntil = instant.plus(ALARM_LENGTH);
+                this.buzzer.alarm(true);
+            } else if (this.signalOn && minute.getMinute() == 0) {
+                this.buzzer.signal();
             }
         }
         this.lastTick = instant;
         if (this.stopwatch.running()) {
             final var elapsed = this.stopwatch.elapsed();
-            if (this.mode == Mode.STOPWATCH && this.lastElapsed != null
+            if (continuous && this.mode == Mode.STOPWATCH
                     && elapsed.dividedBy(ELAPSED_SIGNAL) > this.lastElapsed.dividedBy(ELAPSED_SIGNAL)) {
                 this.buzzer.elapsed();
             }
             this.lastElapsed = elapsed;
-        } else {
-            this.lastElapsed = null;
+        }
+        if (this.setting != null) {
+            carryMinutes(false);
         }
         if ((this.mode == Mode.CALCULATOR || this.mode == Mode.ALARM || this.setting != null)
                 && Duration.between(this.lastInput, instant).compareTo(AUTO_RETURN) >= 0) {
-            if (this.setting != null) {
-                finishSetting();
-            }
+            // A setting that was not finished is dropped
+            this.setting = null;
             this.mode = Mode.TIME;
             this.operated = false;
         }
@@ -276,10 +299,11 @@ public final class Watch {
     /// @return the display contents
     public Display display() {
         final var indicators = EnumSet.noneOf(Indicator.class);
-        if (this.alarmOn) {
+        // As in the guide, the calculator does not show the marks
+        if (this.alarmOn && this.mode != Mode.CALCULATOR) {
             indicators.add(Indicator.ALARM);
         }
-        if (this.signalOn) {
+        if (this.signalOn && this.mode != Mode.CALCULATOR) {
             indicators.add(Indicator.SIGNAL);
         }
         return switch (this.mode) {
@@ -295,7 +319,7 @@ public final class Watch {
         switch (key) {
             case MODE -> nextMode();
             case ADJUST -> {
-                this.setting = new Setting(Mode.TIME, List.of(Field.values()));
+                this.setting = new Setting(List.of(Field.values()), runningMinute());
                 loadSetting(now());
             }
             default -> {
@@ -325,7 +349,7 @@ public final class Watch {
             case DIVIDE -> this.calculator.operator(Operator.DIVIDE);
             default -> this.calculator.digit(key.digit());
         }
-        if (key != Key.MODE && key != Key.ADJUST) {
+        if (key != Key.MODE) {
             this.operated = true;
         }
     }
@@ -334,7 +358,7 @@ public final class Watch {
         switch (key) {
             case MODE -> nextMode();
             case ADJUST -> {
-                this.setting = new Setting(Mode.ALARM, timeFields());
+                this.setting = new Setting(timeFields(), runningMinute());
                 loadSetting(this.alarm);
             }
             case DIGIT_4 -> {
@@ -355,7 +379,7 @@ public final class Watch {
         switch (key) {
             case MODE -> nextMode();
             case ADJUST -> {
-                this.setting = new Setting(Mode.DUAL_TIME, timeFields());
+                this.setting = new Setting(timeFields(), runningMinute());
                 loadSetting(dualTime().toLocalTime());
             }
             default -> {
@@ -376,6 +400,7 @@ public final class Watch {
     }
 
     private void pressWhileSetting(final Key key) {
+        carryMinutes(false);
         final var current = this.setting;
         switch (key) {
             case MODE -> current.advance();
@@ -404,6 +429,10 @@ public final class Watch {
                         resetSeconds();
                     }
                 } else {
+                    if (current.field() == Field.MINUTE_TENS || current.field() == Field.MINUTE_ONES) {
+                        // The minutes entered apply from now on
+                        current.runningMinute = runningMinute();
+                    }
                     current.enter(digit);
                 }
             }
@@ -411,19 +440,39 @@ public final class Watch {
     }
 
     /// Sets the seconds to 00: 0 to 29 seconds are dropped, 30 to 59 seconds round up to the next minute.
+    /// The values already entered stay.
     private void resetSeconds() {
-        final var time = now();
-        var minute = time.truncatedTo(ChronoUnit.MINUTES);
-        if (time.getSecond() >= 30) {
-            minute = minute.plusMinutes(1);
+        final var minute = runningMinute();
+        setNow(now().getSecond() >= 30 ? minute.plusMinutes(1) : minute);
+        // Reaching the minute this way must not trigger an alarm or signal
+        this.lastTick = this.clock.instant();
+        carryMinutes(false);
+    }
+
+    /// Adds the minutes that passed while setting to the time being set, so that the watch does not
+    /// lose them. The alarm time stands still. A change of the hour waits while the time or
+    /// the date is half entered, so that it does not mix with the old digits.
+    private void carryMinutes(final boolean finishing) {
+        if (this.mode == Mode.ALARM) {
+            return;
         }
-        setNow(minute);
-        loadSetting(minute);
+        final var current = this.setting;
+        final var minute = runningMinute();
+        final var passed = ChronoUnit.MINUTES.between(current.runningMinute, minute);
+        final var sum = current.minute + passed;
+        if (sum >= 0 && sum <= 59) {
+            current.minute = (int) sum;
+        } else if (finishing || current.atStartOfEntry()) {
+            loadSetting(enteredTime().plusMinutes(passed));
+        } else {
+            return;
+        }
+        current.runningMinute = minute;
     }
 
     private void loadSetting(final LocalDateTime time) {
         loadSetting(time.toLocalTime());
-        this.setting.year = time.getYear() % 100;
+        this.setting.year = shownYear(time);
         this.setting.month = time.getMonthValue();
         this.setting.day = time.getDayOfMonth();
     }
@@ -434,45 +483,64 @@ public final class Watch {
         this.setting.minute = time.getMinute();
     }
 
-    private void finishSetting() {
+    /// Returns the values being set, corrected to an existing date and time. The date only has a
+    /// meaning while setting the time.
+    private LocalDateTime enteredTime() {
         final var current = this.setting;
+        final var firstOfMonth = LocalDate.of(CENTURY + current.year, Math.clamp(current.month, 1, 12), 1);
+        final var date = firstOfMonth.withDayOfMonth(Math.clamp(current.day, 1, firstOfMonth.lengthOfMonth()));
+        return date.atTime(toHour24(current.hour, current.pm), Math.min(current.minute, 59));
+    }
+
+    private void finishSetting() {
+        carryMinutes(true);
+        final var time = enteredTime();
         this.setting = null;
-        final var time = LocalTime.of(toHour24(current.hour, current.pm), Math.min(current.minute, 59));
-        switch (current.target) {
+        switch (this.mode) {
             case TIME -> {
-                final var month = Math.clamp(current.month, 1, 12);
-                final var firstOfMonth = LocalDate.of(CENTURY + current.year, month, 1);
-                final var date = firstOfMonth.withDayOfMonth(Math.clamp(current.day, 1,
-                        firstOfMonth.lengthOfMonth()));
-                final var seconds = now().toLocalTime();
-                setNow(LocalDateTime.of(date, time.withSecond(seconds.getSecond()).withNano(seconds.getNano())));
+                final var now = now();
+                final var changed = time.withSecond(now.getSecond()).withNano(now.getNano());
+                setNow(changed);
+                // The dual time stays as it is
+                this.dualOffset = wholeDay(this.dualOffset.toMinutes() - ChronoUnit.MINUTES.between(now, changed));
             }
             case ALARM -> {
-                this.alarm = time;
+                this.alarm = time.toLocalTime();
                 this.alarmOn = true;
                 this.operated = true;
             }
             case DUAL_TIME -> {
                 final var main = now();
                 final var minutes = time.getHour() * 60 + time.getMinute() - main.getHour() * 60 - main.getMinute();
-                this.dualOffset = Duration.ofMinutes(Math.floorMod(minutes, MINUTES_PER_DAY));
+                this.dualOffset = wholeDay(minutes);
                 this.operated = true;
             }
-            default -> throw new IllegalStateException(current.target.name());
+            default -> throw new IllegalStateException(this.mode.name());
         }
+    }
+
+    /// Returns a difference in minutes as a duration from 0 to 24 hours.
+    private static Duration wholeDay(final long minutes) {
+        return Duration.ofMinutes(Math.floorMod(minutes, MINUTES_PER_DAY));
     }
 
     private void setNow(final LocalDateTime time) {
         this.offset = Duration.between(this.clock.instant(), time.toInstant(ZoneOffset.UTC));
-        // A changed time must not trigger alarms or signals for the minutes skipped
-        this.lastTick = null;
+    }
+
+    private LocalDateTime runningMinute() {
+        return now().truncatedTo(ChronoUnit.MINUTES);
+    }
+
+    private static int shownYear(final LocalDateTime time) {
+        return Math.floorMod(time.getYear(), 100);
     }
 
     private void nextMode() {
         if (this.mode == Mode.STOPWATCH) {
             this.stopwatch.releaseLap();
         }
-        this.mode = this.operated && this.mode != Mode.TIME ? Mode.TIME : this.mode.next();
+        this.mode = this.operated ? Mode.TIME : this.mode.next();
         this.operated = false;
     }
 
@@ -497,8 +565,7 @@ public final class Watch {
         if (this.hour24) {
             return Math.min(hour, 23);
         }
-        final var hour12 = hour == 0 ? 12 : Math.min(hour, 12);
-        return hour12 % 12 + (pm ? 12 : 0);
+        return Math.min(hour, 12) % 12 + (pm ? 12 : 0);
     }
 
     private static List<Field> timeFields() {
@@ -511,26 +578,32 @@ public final class Watch {
         }
     }
 
+    /// Formats the cells of the main line, always with the digits 0 to 9, whatever the locale.
+    private static String format(final String pattern, final Object... values) {
+        return String.format(Locale.ROOT, pattern, values);
+    }
+
     private Display timeDisplay(final EnumSet<Indicator> indicators) {
         final var time = now();
-        final var weekday = WEEKDAYS.get(time.getDayOfWeek().getValue() - 1);
         final var current = this.setting;
         if (current != null) {
+            // As in the guide, the day of the week is not shown while setting
             if (current.field().date) {
-                final var cells = String.format("%02d  %02d%02d", current.year, current.month, current.day);
-                return new Display(cells, 0, false, true, weekday, indicators, current.field().blinking);
+                final var cells = format("%02d  %02d%02d", current.year, current.month, current.day);
+                return new Display(cells, 0, false, true, "  ", indicators, current.field().blinking);
             }
             addMeridiem(indicators, current.pm);
-            final var cells = String.format("%02d%02d  %02d", current.hour, current.minute, time.getSecond());
-            return new Display(cells, 0, true, false, weekday, indicators, current.field().blinking);
+            final var cells = format("%02d%02d  %02d", current.hour, current.minute, time.getSecond());
+            return new Display(cells, 0, true, false, "  ", indicators, current.field().blinking);
         }
+        final var weekday = WEEKDAYS.get(time.getDayOfWeek().getValue() - 1);
         if (this.held.contains(Key.DIVIDE)) {
-            final var cells = String.format("%02d  %2d%2d", time.getYear() % 100, time.getMonthValue(),
+            final var cells = format("%02d  %2d%2d", shownYear(time), time.getMonthValue(),
                     time.getDayOfMonth());
             return new Display(cells, 0, false, true, weekday, indicators, 0);
         }
         addMeridiem(indicators, time.getHour() >= 12);
-        final var cells = String.format("%2d%02d  %02d", shownHour(time.getHour()), time.getMinute(),
+        final var cells = format("%2d%02d  %02d", shownHour(time.getHour()), time.getMinute(),
                 time.getSecond());
         return new Display(cells, 0, true, false, weekday, indicators, 0);
     }
@@ -539,7 +612,11 @@ public final class Watch {
         final var shown = this.calculator.display();
         final var number = shown.number();
         final var point = number.indexOf('.');
-        final var digits = number.replace(".", "");
+        final var shownDigits = number.replace(".", "");
+        // E takes the lowest digit; the point keeps its position
+        final var digits = shown.error()
+                ? shownDigits.substring(0, Math.min(shownDigits.length(), Display.CELLS - 1)) + "E"
+                : shownDigits;
         final var start = Display.CELLS - digits.length();
         final var cells = " ".repeat(start) + digits;
         final var points = point > 0 ? 1 << (start + point - 1) : 0;
@@ -554,9 +631,6 @@ public final class Watch {
                 case DIVIDE -> Indicator.DIVIDE;
             });
         }
-        if (shown.error()) {
-            indicators.add(Indicator.ERROR);
-        }
         return new Display(cells, points, false, false, "  ", indicators, 0);
     }
 
@@ -564,11 +638,11 @@ public final class Watch {
         final var current = this.setting;
         if (current != null) {
             addMeridiem(indicators, current.pm);
-            final var cells = String.format("%02d%02d    ", current.hour, current.minute);
+            final var cells = format("%02d%02d    ", current.hour, current.minute);
             return new Display(cells, 0, true, false, "AL", indicators, current.field().blinking);
         }
         addMeridiem(indicators, this.alarm.getHour() >= 12);
-        final var cells = String.format("%2d%02d    ", shownHour(this.alarm.getHour()), this.alarm.getMinute());
+        final var cells = format("%2d%02d    ", shownHour(this.alarm.getHour()), this.alarm.getMinute());
         return new Display(cells, 0, true, false, "AL", indicators, 0);
     }
 
@@ -577,23 +651,23 @@ public final class Watch {
         final var current = this.setting;
         if (current != null) {
             addMeridiem(indicators, current.pm);
-            final var cells = String.format("%02d%02d  %02d", current.hour, current.minute, time.getSecond());
+            final var cells = format("%02d%02d  %02d", current.hour, current.minute, time.getSecond());
             return new Display(cells, 0, true, false, "DT", indicators, current.field().blinking);
         }
         addMeridiem(indicators, time.getHour() >= 12);
-        final var cells = String.format("%2d%02d  %02d", shownHour(time.getHour()), time.getMinute(),
+        final var cells = format("%2d%02d  %02d", shownHour(time.getHour()), time.getMinute(),
                 time.getSecond());
         return new Display(cells, 0, true, false, "DT", indicators, 0);
     }
 
     private Display stopwatchDisplay(final EnumSet<Indicator> indicators) {
         final var shown = this.stopwatch.shown();
-        final var label = this.stopwatch.lapShown() ? "LA" : "ST";
         if (this.held.contains(Key.DIVIDE)) {
-            final var cells = String.format("%02d      ", shown.toHours());
-            return new Display(cells, 0, false, false, label, indicators, 0);
+            final var cells = format("%02d      ", shown.toHours());
+            return new Display(cells, 0, false, false, "  ", indicators, 0);
         }
-        final var cells = String.format("%02d%02d  %02d", shown.toMinutesPart(), shown.toSecondsPart(),
+        final var label = this.stopwatch.lapShown() ? "LA" : "ST";
+        final var cells = format("%02d%02d  %02d", shown.toMinutesPart(), shown.toSecondsPart(),
                 shown.toMillisPart() / 10);
         return new Display(cells, 0, true, false, label, indicators, 0);
     }

@@ -12,6 +12,7 @@ import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.junit.jupiter.api.Test;
 
@@ -162,21 +163,23 @@ class WatchTest {
     void setTimeAndCalendarJapaneseGuide() {
         // 8 November 2018, 10:06 in the evening
         press(Key.ADJUST);
-        assertDisplay("AM 10:58  35 SA");
+        assertDisplay("AM 10:58  35");
         assertBlinking("______xx");
         press(Key.MODE);
+        assertDisplay("AM 10:58  35");
         assertBlinking("x_______");
         press(Key.POINT_PM);
-        assertDisplay("PM 10:58  35 SA");
+        assertDisplay("PM 10:58  35");
         type("1006");
         // After the minutes the calendar is set
-        assertDisplay("18  06-30 SA");
+        assertDisplay("18  06-30");
         assertBlinking("x_______");
         type("18");
         assertBlinking("____x___");
         type("1108");
-        assertBlinking("______xx");
         pass(Duration.ofSeconds(5));
+        assertDisplay("PM 10:06  40");
+        assertBlinking("______xx");
         press(Key.ADJUST);
         assertFalse(this.watch.isSetting());
         assertDisplay("PM 10:06  40 TH");
@@ -201,7 +204,7 @@ class WatchTest {
     void secondsBelowThirtyAreDropped() {
         this.clock.advance(Duration.ofSeconds(-15));
         press(Key.ADJUST, Key.DIGIT_0);
-        assertDisplay("AM 10:58  00 SA");
+        assertDisplay("AM 10:58  00");
         pass(Duration.ofSeconds(3));
         press(Key.ADJUST);
         assertDisplay("AM 10:58  03 SA");
@@ -210,16 +213,200 @@ class WatchTest {
     @Test
     void secondsFromThirtyRoundUp() {
         press(Key.ADJUST, Key.DIGIT_0);
-        assertDisplay("AM 10:59  00 SA");
+        assertDisplay("AM 10:59  00");
         press(Key.ADJUST);
         assertEquals(LocalDateTime.of(2018, 6, 30, 10, 59), this.watch.now());
+    }
+
+    @Test
+    void resettingTheSecondsKeepsTheEnteredValues() {
+        press(Key.ADJUST, Key.MODE, Key.POINT_PM);
+        type("1059181231");
+        press(Key.DIGIT_0);
+        // 35 seconds round up, here to the next hour
+        assertDisplay("PM 11:00  00");
+        press(Key.ADJUST);
+        assertEquals(LocalDateTime.of(2018, 12, 31, 23, 0), this.watch.now());
+    }
+
+    @Test
+    void minutesPassingWhileSettingAreNotLost() {
+        press(Key.ADJUST);
+        pass(Duration.ofSeconds(30));
+        assertDisplay("AM 10:59  05");
+        press(Key.ADD, Key.ADJUST);
+        assertEquals(START.plusSeconds(30), this.watch.now());
+        press(Key.ADJUST);
+        pass(Duration.ofMinutes(3));
+        assertFalse(this.watch.isSetting());
+        assertEquals(START.plusSeconds(210), this.watch.now());
+    }
+
+    @Test
+    void minutesPassingBetweenTicksAreNotLost() {
+        press(Key.ADJUST);
+        this.clock.advance(Duration.ofMinutes(2));
+        press(Key.ADJUST);
+        assertEquals(START.plusMinutes(2), this.watch.now());
+    }
+
+    @Test
+    void hourAndDatePassingWhileSettingAreNotLost() {
+        this.clock.advance(Duration.ofHours(13).plusMinutes(1));
+        press(Key.ADJUST);
+        pass(Duration.ofMinutes(1));
+        press(Key.ADJUST);
+        assertEquals(LocalDateTime.of(2018, 7, 1, 0, 0, 35), this.watch.now());
+    }
+
+    @Test
+    void minutesPassingLeaveAHalfEnteredHourAlone() {
+        press(Key.ADJUST, Key.MODE, Key.DIGIT_0);
+        pass(Duration.ofSeconds(30));
+        assertDisplay("AM 00:59  05");
+        press(Key.DIGIT_5, Key.ADJUST);
+        assertDisplay("AM 5:59  05 SA");
+    }
+
+    @Test
+    void hourPassingDoesNotDisturbTheMinutesBeingEntered() {
+        press(Key.ADJUST, Key.MODE);
+        type("105");
+        pass(Duration.ofSeconds(30));
+        type("5");
+        press(Key.ADJUST);
+        assertDisplay("AM 10:55  05 SA");
+    }
+
+    @Test
+    void hourPassingDoesNotDisturbTheHourBeingEntered() {
+        this.clock.advance(Duration.ofMinutes(-59));
+        press(Key.ADJUST, Key.ADD, Key.MODE);
+        type("1");
+        pass(Duration.ofSeconds(30));
+        type("005");
+        press(Key.ADJUST);
+        assertDisplay("10:05  05 SA");
+    }
+
+    @Test
+    void hourPassingIsShownBeforeANumberIsEntered() {
+        this.clock.advance(Duration.ofMinutes(1));
+        press(Key.ADJUST, Key.MODE);
+        pass(Duration.ofSeconds(30));
+        assertDisplay("AM 11:00  05");
+        type("11");
+        press(Key.ADJUST);
+        assertDisplay("AM 11:00  05 SA");
+    }
+
+    @Test
+    void midnightPassingIsShownBeforeTheDateIsEntered() {
+        this.clock.advance(Duration.ofHours(13).plusMinutes(1));
+        press(Key.ADJUST);
+        for (var i = 0; i < 5; i++) {
+            press(Key.MODE);
+        }
+        pass(Duration.ofSeconds(30));
+        assertDisplay("18  07-01");
+        type("180701");
+        press(Key.ADJUST);
+        assertEquals(LocalDateTime.of(2018, 7, 1, 0, 0, 5), this.watch.now());
+    }
+
+    @Test
+    void midnightPassingDoesNotDisturbTheDateBeingEntered() {
+        setTime("1159181231");
+        press(Key.ADJUST, Key.POINT_PM);
+        for (var i = 0; i < 5; i++) {
+            press(Key.MODE);
+        }
+        type("18");
+        pass(Duration.ofSeconds(30));
+        type("1231");
+        press(Key.ADJUST);
+        // The date entered and the midnight that has passed
+        assertEquals(LocalDateTime.of(2019, 1, 1, 0, 0, 5), this.watch.now());
+    }
+
+    @Test
+    void midnightPassingDoesNotDisturbTheDayBeingEntered() {
+        setTime("1159180131");
+        press(Key.ADJUST, Key.POINT_PM);
+        for (var i = 0; i < 5; i++) {
+            press(Key.MODE);
+        }
+        type("1802");
+        pass(Duration.ofSeconds(30));
+        type("15");
+        press(Key.ADJUST);
+        assertEquals(LocalDateTime.of(2018, 2, 16, 0, 0, 5), this.watch.now());
+    }
+
+    @Test
+    void hourPassingAfterEnteringTheHourIsNotLost() {
+        this.clock.advance(Duration.ofMinutes(1));
+        press(Key.ADJUST, Key.MODE);
+        type("11");
+        pass(Duration.ofSeconds(30));
+        press(Key.ADJUST);
+        assertDisplay("PM 12:00  05 SA");
+    }
+
+    @Test
+    void clockSetBackWhileSettingIsFollowed() {
+        press(Key.ADJUST);
+        this.clock.advance(Duration.ofHours(-2));
+        press(Key.ADJUST);
+        assertEquals(START.minusHours(2), this.watch.now());
+    }
+
+    @Test
+    void minutesPassingWhileSettingDoNotShiftTheDualTime() {
+        press(Key.MODE, Key.MODE, Key.MODE, Key.ADJUST);
+        pass(Duration.ofSeconds(30));
+        press(Key.ADJUST);
+        assertEquals(Duration.ZERO, this.watch.settings().dualOffset());
+    }
+
+    @Test
+    void minutesPassingWhileSettingDoNotChangeTheAlarm() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        pass(Duration.ofMinutes(1));
+        press(Key.ADJUST);
+        assertEquals(LocalTime.of(7, 0), this.watch.settings().alarm());
+    }
+
+    @Test
+    void endOfSettingDoesNotMissTheAlarm() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1059");
+        press(Key.ADJUST, Key.MODE, Key.ADJUST);
+        pass(Duration.ofSeconds(24));
+        // Setting ends after the minute has begun, but before the next tick
+        this.clock.advance(Duration.ofSeconds(1));
+        press(Key.ADJUST);
+        this.watch.tick();
+        assertEquals(List.of("alarm on"), this.buzzer.take());
+    }
+
+    @Test
+    void yearBeforeTheCalendarIsShown() {
+        final var initial = this.watch.settings();
+        this.watch = new Watch(this.clock, this.buzzer, new WatchSettings(Duration.ofDays(-365 * 3000), false,
+                initial.alarm(), false, false, Duration.ZERO, true));
+        this.watch.press(Key.DIVIDE);
+        assertEquals(Display.CELLS, this.watch.display().cells().length());
+        this.watch.release(Key.DIVIDE);
+        press(Key.ADJUST, Key.ADJUST);
+        assertTrue(this.watch.now().getYear() >= 2000);
     }
 
     @Test
     void otherDigitsDoNotChangeTheSeconds() {
         press(Key.ADJUST);
         type("5");
-        assertDisplay("AM 10:58  35 SA");
+        assertDisplay("AM 10:58  35");
         assertBlinking("______xx");
     }
 
@@ -227,12 +414,22 @@ class WatchTest {
     void switchBetween12And24Hours() {
         pass(Duration.ofHours(12));
         press(Key.ADJUST, Key.ADD);
-        assertDisplay("22:58  35 SA");
+        assertDisplay("22:58  35");
         press(Key.ADJUST);
         assertDisplay("22:58  35 SA");
         assertTrue(this.watch.settings().hour24());
         press(Key.ADJUST, Key.ADD, Key.ADJUST);
         assertDisplay("PM 10:58  35 SA");
+    }
+
+    @Test
+    void switchingTheFormatUsesTheHourEntered() {
+        pass(Duration.ofHours(12));
+        press(Key.ADJUST, Key.ADD, Key.MODE);
+        type("0805180630");
+        assertDisplay("08:05  35");
+        press(Key.ADD);
+        assertDisplay("AM 08:05  35");
     }
 
     @Test
@@ -252,6 +449,58 @@ class WatchTest {
         type("240230");
         press(Key.ADJUST);
         assertEquals(LocalDateTime.of(2024, 2, 29, 10, 58, 35), this.watch.now());
+    }
+
+    /// Sets the time with the given digits for hour and minute.
+    private void setTime(final String digits) {
+        press(Key.ADJUST, Key.MODE);
+        type(digits);
+        press(Key.ADJUST);
+    }
+
+    @Test
+    void invalidTimesAreCorrected() {
+        setTime("1375");
+        assertDisplay("AM 12:59  35 SA");
+        setTime("0030");
+        assertDisplay("AM 12:30  35 SA");
+        press(Key.ADJUST, Key.ADD, Key.ADJUST);
+        setTime("2975");
+        assertDisplay("23:59  35 SA");
+    }
+
+    @Test
+    void invalidMonthsAreCorrected() {
+        setTime("1058180015");
+        assertEquals(LocalDateTime.of(2018, 1, 15, 10, 58, 35), this.watch.now());
+        setTime("1058181315");
+        assertEquals(LocalDateTime.of(2018, 12, 15, 10, 58, 35), this.watch.now());
+    }
+
+    @Test
+    void meridiemCanFollowTheMinutes() {
+        press(Key.ADJUST, Key.MODE);
+        type("1058");
+        assertDisplay("18  06-30");
+        press(Key.POINT_PM, Key.ADJUST);
+        assertDisplay("PM 10:58  35 SA");
+    }
+
+    @Test
+    void settingTheTimeDoesNotChangeTheDualTime() {
+        press(Key.MODE, Key.MODE, Key.MODE, Key.ADJUST);
+        type("0428");
+        press(Key.ADJUST, Key.MODE);
+        setTime("0858180701");
+        press(Key.MODE, Key.MODE, Key.MODE);
+        assertDisplay("AM 4:28  35 DT");
+    }
+
+    @Test
+    void roundingUpTheSecondsMovesBothTimes() {
+        press(Key.ADJUST, Key.DIGIT_0, Key.ADJUST);
+        press(Key.MODE, Key.MODE, Key.MODE);
+        assertDisplay("AM 10:59  00 DT");
     }
 
     @Test
@@ -327,6 +576,24 @@ class WatchTest {
     }
 
     @Test
+    void keyThatStopsTheAlarmDoesNothingWhileHeld() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1059");
+        press(Key.ADJUST, Key.MODE);
+        pass(Duration.ofSeconds(30));
+        this.watch.press(Key.DIVIDE);
+        assertDisplay("AM ALARM 10:59  05 SA");
+    }
+
+    @Test
+    void noSoundCheckWhileSetting() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        this.watch.press(Key.DIGIT_0);
+        this.watch.press(Key.ADD);
+        assertEquals(List.of(), this.buzzer.take());
+    }
+
+    @Test
     void hourlyTimeSignal() {
         press(Key.MODE, Key.MODE, Key.MULTIPLY);
         pass(Duration.ofMinutes(1));
@@ -339,9 +606,66 @@ class WatchTest {
     void noSignalForSkippedTime() {
         press(Key.MODE, Key.MODE, Key.MULTIPLY);
         this.watch.tick();
-        this.clock.advance(Duration.ofMinutes(5));
+        // Into the minute of the full hour
+        this.clock.advance(Duration.ofSeconds(100));
         this.watch.tick();
         assertEquals(List.of(), this.buzzer.take());
+    }
+
+    @Test
+    void noAlarmForSkippedTime() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1100");
+        press(Key.ADJUST);
+        this.watch.tick();
+        this.clock.advance(Duration.ofSeconds(100));
+        this.watch.tick();
+        assertEquals(List.of(), this.buzzer.take());
+    }
+
+    @Test
+    void roundingUpTheSecondsTriggersNoSignal() {
+        press(Key.MODE, Key.MODE, Key.MULTIPLY, Key.MODE);
+        roundUpToElevenOClock();
+    }
+
+    @Test
+    void roundingUpTheSecondsTriggersNoAlarm() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1100");
+        press(Key.ADJUST, Key.MODE);
+        roundUpToElevenOClock();
+    }
+
+    private void roundUpToElevenOClock() {
+        pass(Duration.ofSeconds(80));
+        this.clock.advance(Duration.ofMillis(10));
+        press(Key.ADJUST, Key.DIGIT_0);
+        this.clock.advance(Duration.ofMillis(10));
+        this.watch.tick();
+        assertEquals(LocalTime.of(11, 0, 0, 10_000_000), this.watch.now().toLocalTime());
+        assertEquals(List.of(), this.buzzer.take());
+    }
+
+    @Test
+    void clockSetBackEndsTheAlarm() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1059");
+        press(Key.ADJUST);
+        pass(Duration.ofSeconds(26));
+        this.buzzer.take();
+        this.clock.advance(Duration.ofHours(-1));
+        this.watch.tick();
+        assertEquals(List.of("alarm off"), this.buzzer.take());
+    }
+
+    @Test
+    void clockSetBackDoesNotPutOffTheReturnToTheTime() {
+        press(Key.MODE);
+        this.clock.advance(Duration.ofHours(-1));
+        this.watch.tick();
+        pass(Duration.ofMinutes(3));
+        assertEquals(Mode.TIME, this.watch.mode());
     }
 
     @Test
@@ -354,6 +678,29 @@ class WatchTest {
         this.watch.release(Key.ADD);
         assertEquals(List.of("alarm off"), this.buzzer.take());
         this.watch.release(Key.DIGIT_0);
+    }
+
+    @Test
+    void endOfTheSoundCheckEndsAStartedAlarm() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("1059");
+        press(Key.ADJUST);
+        this.watch.press(Key.DIGIT_0);
+        this.watch.press(Key.ADD);
+        pass(Duration.ofSeconds(26));
+        this.watch.release(Key.ADD);
+        this.watch.release(Key.DIGIT_0);
+        press(Key.MODE);
+        assertEquals(Mode.TIME, this.watch.mode());
+    }
+
+    @Test
+    void alarmReplacesTheTimeSignal() {
+        press(Key.MODE, Key.MODE, Key.MULTIPLY, Key.ADJUST);
+        type("1100");
+        press(Key.ADJUST);
+        pass(Duration.ofSeconds(90));
+        assertEquals(List.of("alarm on"), this.buzzer.take());
     }
 
     @Test
@@ -382,7 +729,7 @@ class WatchTest {
         pass(Duration.ofHours(2).plusMinutes(35).plusSeconds(10).plusMillis(480));
         assertDisplay("35:10  48 ST");
         this.watch.press(Key.DIVIDE);
-        assertDisplay("02 ST");
+        assertDisplay("02");
         this.watch.release(Key.DIVIDE);
         press(Key.ADD);
         pass(Duration.ofSeconds(5));
@@ -425,9 +772,9 @@ class WatchTest {
 
     @Test
     void stopwatchKeysAlwaysBeep() {
-        press(Key.MODE, Key.ADJUST, Key.MODE, Key.MODE, Key.MODE);
+        press(Key.MODE, Key.ADJUST);
         assertFalse(this.watch.settings().keyTone());
-        this.buzzer.clicks();
+        toStopwatch();
         press(Key.ADD, Key.DIGIT_0, Key.ADD, Key.DIGIT_0, Key.MODE);
         assertEquals(4, this.buzzer.clicks());
     }
@@ -454,6 +801,49 @@ class WatchTest {
         assertEquals(List.of(), this.buzzer.take());
         pass(Duration.ofSeconds(1));
         assertEquals(List.of("elapsed"), this.buzzer.take());
+    }
+
+    @Test
+    void noStopwatchBeepInOtherModes() {
+        toStopwatch();
+        press(Key.ADD, Key.MODE);
+        pass(Duration.ofMinutes(11));
+        assertEquals(List.of(), this.buzzer.take());
+    }
+
+    @Test
+    void noStopwatchBeepForSkippedTime() {
+        toStopwatch();
+        press(Key.ADD);
+        this.watch.tick();
+        this.clock.advance(Duration.ofMinutes(30));
+        this.watch.tick();
+        assertEquals(List.of(), this.buzzer.take());
+        assertDisplay("30:00  00 ST");
+    }
+
+    @Test
+    void stopwatchStartsAgainAfter24Hours() {
+        toStopwatch();
+        press(Key.ADD);
+        this.clock.advance(Duration.ofDays(1).minusMillis(10));
+        assertDisplay("59:59  99 ST");
+        this.watch.press(Key.DIVIDE);
+        assertDisplay("23");
+        this.clock.advance(Duration.ofMillis(10));
+        assertDisplay("00");
+        this.watch.release(Key.DIVIDE);
+        assertDisplay("00:00  00 ST");
+    }
+
+    @Test
+    void stopwatchIsNeverNegativeWhenTheClockIsSetBack() {
+        toStopwatch();
+        press(Key.ADD);
+        this.clock.advance(Duration.ofSeconds(-3670));
+        assertDisplay("00:00  00 ST");
+        press(Key.ADD);
+        assertDisplay("00:00  00 ST");
     }
 
     @Test
@@ -486,6 +876,29 @@ class WatchTest {
     }
 
     @Test
+    void switchingTheKeyToneOrCheckingTheSoundCountsAsOperating() {
+        press(Key.MODE, Key.ADJUST, Key.MODE);
+        assertEquals(Mode.TIME, this.watch.mode());
+        press(Key.MODE, Key.MODE);
+        this.watch.press(Key.DIGIT_0);
+        press(Key.ADD);
+        this.watch.release(Key.DIGIT_0);
+        press(Key.MODE);
+        assertEquals(Mode.TIME, this.watch.mode());
+    }
+
+    @Test
+    void digitsDoNotDependOnTheLocale() {
+        final var locale = Locale.getDefault();
+        Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"));
+        try {
+            assertDisplay("AM 10:58  35 SA");
+        } finally {
+            Locale.setDefault(locale);
+        }
+    }
+
+    @Test
     void calculatorInTheWatch() {
         press(Key.MODE);
         type("12");
@@ -512,25 +925,84 @@ class WatchTest {
         press(Key.MODE);
         type("99999999");
         press(Key.ADD, Key.DIGIT_1, Key.EQUALS);
-        assertDisplay("E 1.0000000");
+        assertDisplay("1.000000E");
+        press(Key.MODE);
+        assertEquals("       1", this.watch.display().cells());
+    }
+
+    @Test
+    void errorSignCoversTheLowestDigit() {
+        press(Key.MODE);
+        type("99999999");
+        press(Key.MULTIPLY);
+        type("99999999");
+        press(Key.EQUALS);
+        assertDisplay("9999999E.");
+        press(Key.MODE);
+        assertDisplay("99999998.");
+        press(Key.MODE, Key.DIGIT_5, Key.DIVIDE, Key.DIGIT_0, Key.EQUALS);
+        assertEquals("      0E", this.watch.display().cells());
+        assertDisplay("0.E");
+    }
+
+    @Test
+    void calculatorDoesNotShowTheMarks() {
+        press(Key.MODE, Key.MODE, Key.DIGIT_4, Key.MULTIPLY, Key.MODE);
+        assertDisplay("AM ALARM SIGNAL 10:58  35 SA");
+        press(Key.MODE);
+        assertDisplay("0.");
     }
 
     @Test
     void calculatorReturnsToTheTimeAfterThreeMinutes() {
         press(Key.MODE);
+        press(Key.DIGIT_5);
         pass(Duration.ofMinutes(3).minusSeconds(1));
         assertEquals(Mode.CALCULATOR, this.watch.mode());
         pass(Duration.ofSeconds(1));
+        assertEquals(Mode.TIME, this.watch.mode());
+        // Nothing was done since the return
+        press(Key.MODE, Key.MODE, Key.MODE);
+        assertEquals(Mode.ALARM, this.watch.mode());
+    }
+
+    @Test
+    void everyKeyRestartsTheThreeMinutes() {
+        press(Key.MODE);
+        pass(Duration.ofMinutes(2));
+        press(Key.DIGIT_5);
+        pass(Duration.ofMinutes(2));
+        assertEquals(Mode.CALCULATOR, this.watch.mode());
+        pass(Duration.ofMinutes(1));
+        assertEquals(Mode.TIME, this.watch.mode());
+    }
+
+    @Test
+    void alarmModeReturnsToTheTimeAfterThreeMinutes() {
+        press(Key.MODE, Key.MODE);
+        pass(Duration.ofMinutes(3));
         assertEquals(Mode.TIME, this.watch.mode());
     }
 
     @Test
     void settingReturnsToTheTimeAfterThreeMinutes() {
         press(Key.MODE, Key.MODE, Key.MODE, Key.ADJUST);
-        type("01");
+        type("0158");
         pass(Duration.ofMinutes(3));
         assertEquals(Mode.TIME, this.watch.mode());
         assertFalse(this.watch.isSetting());
+        // The values entered are dropped
+        assertEquals(Duration.ZERO, this.watch.settings().dualOffset());
+    }
+
+    @Test
+    void returnFromTheAlarmSettingLeavesTheAlarmOff() {
+        press(Key.MODE, Key.MODE, Key.ADJUST);
+        type("0830");
+        pass(Duration.ofMinutes(3));
+        assertEquals(Mode.TIME, this.watch.mode());
+        assertFalse(this.watch.settings().alarmOn());
+        assertEquals(LocalTime.of(7, 0), this.watch.settings().alarm());
     }
 
     @Test
@@ -538,6 +1010,9 @@ class WatchTest {
         press(Key.MODE, Key.MODE, Key.MODE);
         pass(Duration.ofMinutes(10));
         assertEquals(Mode.DUAL_TIME, this.watch.mode());
+        press(Key.MODE);
+        pass(Duration.ofMinutes(10));
+        assertEquals(Mode.STOPWATCH, this.watch.mode());
     }
 
     @Test

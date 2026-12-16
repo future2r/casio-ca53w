@@ -11,7 +11,8 @@ import java.util.StringJoiner;
 /// and 6; the calculator uses all cells, right-aligned. Above the seconds are two small characters
 /// for the day of the week or the mode mark.
 ///
-/// @param cells      the eight cells of the main line: digits, `-` for a minus sign or a blank
+/// @param cells      the eight cells of the main line: digits, `-` for a minus sign, `E` for an
+///                   error or a blank
 /// @param points     the cells followed by a decimal point, as bit mask (bit 0 is cell 0)
 /// @param colon      whether the colon between cell 1 and cell 2 is shown
 /// @param dash       whether the dash between cell 5 and cell 6 is shown
@@ -66,11 +67,7 @@ public record Display(String cells, int points, boolean colon, boolean dash, Str
         final var joiner = new StringJoiner(" ");
         for (final var indicator : Indicator.values()) {
             if (this.indicators.contains(indicator)) {
-                joiner.add(switch (indicator) {
-                    case CONSTANT -> "K";
-                    case ERROR -> "E";
-                    default -> indicator.name();
-                });
+                joiner.add(indicator == Indicator.CONSTANT ? "K" : indicator.name());
             }
         }
         final var line = new StringBuilder();

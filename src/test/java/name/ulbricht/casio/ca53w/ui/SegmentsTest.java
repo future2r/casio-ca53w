@@ -20,12 +20,20 @@ class SegmentsTest {
     @Test
     void digitsAreDistinct() {
         final var masks = new HashSet<Integer>();
-        for (final var c : "0123456789-".toCharArray()) {
+        for (final var c : "0123456789-E".toCharArray()) {
             assertTrue(masks.add(Segments.digit(c)), () -> "digit " + c);
         }
         assertEquals(0, Segments.digit(' '));
         assertEquals(0b111_1111, Segments.digit('8'));
-        assertThrows(IllegalArgumentException.class, () -> Segments.digit('E'));
+        assertThrows(IllegalArgumentException.class, () -> Segments.digit('X'));
+    }
+
+    @Test
+    void lettersAreDistinct() {
+        final var masks = new HashSet<Integer>();
+        for (final var c : "ADEFHLMORSTUW ".toCharArray()) {
+            assertTrue(masks.add(Segments.label(c)), () -> "letter " + c);
+        }
     }
 
     @Test
@@ -62,13 +70,23 @@ class SegmentsTest {
 
     @Test
     void pcKeyboard() {
-        assertEquals(Key.DIGIT_7, KeyboardMapping.of(KeyCode.NUMPAD7).orElseThrow());
-        assertEquals(Key.DIGIT_7, KeyboardMapping.of(KeyCode.DIGIT7).orElseThrow());
-        assertEquals(Key.DIVIDE, KeyboardMapping.of(KeyCode.DIVIDE).orElseThrow());
-        assertEquals(Key.EQUALS, KeyboardMapping.of(KeyCode.ENTER).orElseThrow());
-        assertEquals(Key.POINT_PM, KeyboardMapping.of(KeyCode.DECIMAL).orElseThrow());
-        assertEquals(Key.MODE, KeyboardMapping.of(KeyCode.ESCAPE).orElseThrow());
-        assertEquals(Key.ADJUST, KeyboardMapping.of(KeyCode.SPACE).orElseThrow());
+        assertKeys(Key.POINT_PM, KeyCode.DECIMAL, KeyCode.COMMA, KeyCode.PERIOD, KeyCode.P);
+        assertKeys(Key.ADD, KeyCode.ADD, KeyCode.PLUS);
+        assertKeys(Key.SUBTRACT, KeyCode.SUBTRACT, KeyCode.MINUS);
+        assertKeys(Key.MULTIPLY, KeyCode.MULTIPLY, KeyCode.ASTERISK, KeyCode.X);
+        assertKeys(Key.DIVIDE, KeyCode.DIVIDE, KeyCode.SLASH);
+        assertKeys(Key.EQUALS, KeyCode.ENTER, KeyCode.EQUALS);
+        assertKeys(Key.MODE, KeyCode.ESCAPE, KeyCode.M);
+        assertKeys(Key.ADJUST, KeyCode.SPACE, KeyCode.A);
+        for (var digit = 0; digit <= 9; digit++) {
+            assertKeys(Key.values()[digit], KeyCode.valueOf("DIGIT" + digit), KeyCode.valueOf("NUMPAD" + digit));
+        }
         assertTrue(KeyboardMapping.of(KeyCode.F1).isEmpty());
+    }
+
+    private static void assertKeys(final Key expected, final KeyCode... codes) {
+        for (final var code : codes) {
+            assertEquals(expected, KeyboardMapping.of(code).orElseThrow(), code.name());
+        }
     }
 }
