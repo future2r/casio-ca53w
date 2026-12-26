@@ -20,6 +20,3 @@ nbactions.xml
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# Third-party reference material (Casio operation guides, photos); not redistributed
-Documentation/
