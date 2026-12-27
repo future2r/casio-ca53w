@@ -36,12 +36,16 @@ public final class Calculator {
         CORRECTION
     }
 
+    /// The last result or the number before an operator key; shown unless a number is being entered.
     private BigDecimal value = BigDecimal.ZERO;
+    /// The number being entered, or `null`.
     private String entry;
+    /// The left operand of the pending operation.
     private BigDecimal accumulator;
     private Operator pending;
     private BigDecimal constant;
     private Operator constantOperator;
+    /// The number shown with `E`, or `null` without an error.
     private BigDecimal overflow;
     private Last last = Last.NONE;
 
@@ -60,15 +64,12 @@ public final class Calculator {
         if (this.overflow != null) {
             return;
         }
-        if (this.entry == null || this.last != Last.DIGIT) {
-            this.entry = "0";
-        }
+        beginOrContinueEntry();
         if (this.entry.equals("0")) {
             this.entry = Integer.toString(digit);
         } else if (digitCount(this.entry) < DIGITS) {
             this.entry += digit;
         }
-        this.last = Last.DIGIT;
     }
 
     /// Enters the decimal point, key `■/PM`.
@@ -76,13 +77,15 @@ public final class Calculator {
         if (this.overflow != null) {
             return;
         }
-        if (this.entry == null || this.last != Last.DIGIT) {
+        beginOrContinueEntry();
+        this.entry = withPoint(this.entry);
+    }
+
+    private void beginOrContinueEntry() {
+        if (this.last != Last.DIGIT) {
             this.entry = "0";
+            this.last = Last.DIGIT;
         }
-        if (this.entry.indexOf('.') < 0) {
-            this.entry += ".";
-        }
-        this.last = Last.DIGIT;
     }
 
     /// Presses an operator key.
@@ -96,29 +99,15 @@ public final class Calculator {
             return;
         }
         switch (this.last) {
-            case OPERATOR -> {
-                if (this.constant == null && operator == this.pending) {
-                    this.constant = this.value;
-                    this.constantOperator = operator;
-                    this.pending = null;
-                } else if (this.constant == null || operator != this.constantOperator) {
-                    this.constant = null;
-                    this.constantOperator = null;
-                    this.pending = operator;
-                }
-            }
+            case OPERATOR -> changeOperator(operator);
             case CORRECTION -> {
                 // The number to correct is dropped; the operator applies to the result before it
                 this.value = this.accumulator;
                 this.pending = operator;
             }
             default -> {
-                this.constant = null;
-                this.constantOperator = null;
-                final var current = current();
-                final var result = this.pending != null
-                        ? calculate(this.accumulator, this.pending, current)
-                        : current;
+                endConstant();
+                final var result = finishPending();
                 if (result == null) {
                     return;
                 }
@@ -131,20 +120,35 @@ public final class Calculator {
         this.last = Last.OPERATOR;
     }
 
+    /// Handles an operator key right after another one.
+    private void changeOperator(final Operator operator) {
+        if (this.constant != null && operator == this.constantOperator) {
+            // Pressing the key more than twice keeps the constant
+            return;
+        }
+        if (this.constant == null && operator == this.pending) {
+            this.constant = this.value;
+            this.constantOperator = operator;
+            this.pending = null;
+        } else {
+            endConstant();
+            this.pending = operator;
+        }
+    }
+
+    private void endConstant() {
+        this.constant = null;
+        this.constantOperator = null;
+    }
+
     /// Presses `=`.
     public void equals() {
         if (this.overflow != null) {
             return;
         }
-        final var current = current();
-        final BigDecimal result;
-        if (this.constant != null) {
-            result = calculate(current, this.constantOperator, this.constant);
-        } else if (this.pending != null) {
-            result = calculate(this.accumulator, this.pending, current);
-        } else {
-            result = current;
-        }
+        final var result = this.constant != null
+                ? calculate(current(), this.constantOperator, this.constant)
+                : finishPending();
         if (result == null) {
             return;
         }
@@ -160,33 +164,45 @@ public final class Calculator {
     /// @return `false` if the calculator was already cleared, so that nothing happened
     public boolean clear() {
         if (this.overflow != null) {
-            // Continue with the leading digits, the one that E has covered included
-            this.value = this.overflow.signum() == 0 ? BigDecimal.ZERO : this.overflow.stripTrailingZeros();
-            this.overflow = null;
-            this.accumulator = null;
-            this.pending = null;
-            this.entry = null;
-            this.last = Last.EQUALS;
+            releaseError();
             return true;
         }
         if (this.last == Last.DIGIT && (this.pending != null || this.constant != null)) {
-            this.entry = null;
-            this.value = BigDecimal.ZERO;
-            // With a constant the 0 shown works like a result
-            this.last = this.constant != null ? Last.EQUALS : Last.CORRECTION;
+            dropSecondNumber();
             return true;
         }
         if (isCleared()) {
             return false;
         }
+        clearAll();
+        return true;
+    }
+
+    /// Continues with the leading digits, the one that `E` has covered included.
+    private void releaseError() {
+        this.value = this.overflow.signum() == 0 ? BigDecimal.ZERO : this.overflow.stripTrailingZeros();
+        this.overflow = null;
+        this.accumulator = null;
+        this.pending = null;
+        this.entry = null;
+        this.last = Last.EQUALS;
+    }
+
+    /// Drops the second number of an operation, so that it can be entered again.
+    private void dropSecondNumber() {
+        this.entry = null;
+        this.value = BigDecimal.ZERO;
+        // With a constant the 0 shown works like a result
+        this.last = this.constant != null ? Last.EQUALS : Last.CORRECTION;
+    }
+
+    private void clearAll() {
         this.value = BigDecimal.ZERO;
         this.entry = null;
         this.accumulator = null;
         this.pending = null;
-        this.constant = null;
-        this.constantOperator = null;
+        endConstant();
         this.last = Last.NONE;
-        return true;
     }
 
     /// Tells whether the calculator is cleared: nothing has been entered since the start or a full clear.
@@ -204,19 +220,31 @@ public final class Calculator {
         if (this.overflow != null) {
             number = format(this.overflow);
         } else if (this.entry != null) {
-            number = this.entry.indexOf('.') < 0 ? this.entry + "." : this.entry;
+            number = withPoint(this.entry);
         } else {
             number = format(this.value);
         }
-        // After an error only E is shown; the constant remains
-        final var operator = this.constant != null ? this.constantOperator
-                : this.overflow != null ? null : this.pending;
-        return new CalculatorDisplay(number, operator, this.constant != null, this.overflow != null);
+        return new CalculatorDisplay(number, shownOperator(), this.constant != null, this.overflow != null);
+    }
+
+    private Operator shownOperator() {
+        if (this.constant != null) {
+            return this.constantOperator;
+        }
+        // After an error only E is shown
+        return this.overflow != null ? null : this.pending;
     }
 
     /// The number on the display as operand.
     private BigDecimal current() {
         return this.entry != null ? new BigDecimal(this.entry) : this.value;
+    }
+
+    /// Applies the pending operation to the number on the display; without one, that number is the result.
+    ///
+    /// @return the result, or `null` after an error
+    private BigDecimal finishPending() {
+        return this.pending != null ? calculate(this.accumulator, this.pending, current()) : current();
     }
 
     /// Calculates and cuts the result to the display; on overflow or division by zero it sets the error.
@@ -253,8 +281,11 @@ public final class Calculator {
 
     /// Formats a cut number with a decimal point.
     private static String format(final BigDecimal number) {
-        final var text = number.signum() == 0 ? "0" : number.toPlainString();
-        return text.indexOf('.') < 0 ? text + "." : text;
+        return withPoint(number.signum() == 0 ? "0" : number.toPlainString());
+    }
+
+    private static String withPoint(final String number) {
+        return number.indexOf('.') < 0 ? number + "." : number;
     }
 
     /// Counts the digits of an entry.

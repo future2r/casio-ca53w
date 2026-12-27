@@ -66,93 +66,107 @@ public final class IconGenerator {
         writeIcns(MACOS_ICON);
     }
 
+    /// How much detail fits into an icon.
+    private enum Detail {
+        /// Few large keys, no digits.
+        SMALL(2, 3),
+        /// Digits with thick segments.
+        MEDIUM(3, 4),
+        /// The whole keyboard.
+        LARGE(4, 4);
+
+        private final int keyRows;
+        private final int keyColumns;
+
+        Detail(final int keyRows, final int keyColumns) {
+            this.keyRows = keyRows;
+            this.keyColumns = keyColumns;
+        }
+
+        static Detail of(final int size) {
+            if (size <= 24) {
+                return SMALL;
+            }
+            return size <= 48 ? MEDIUM : LARGE;
+        }
+    }
+
     /// The motif: the watch head without the strap, filling the height of the icon.
     private static void draw(final Graphics2D g, final int size) {
-        final var small = size <= 24;
-        final var medium = size <= 48;
+        final var detail = Detail.of(size);
+        final var small = detail == Detail.SMALL;
 
         // The resin case: about 43 × 34 mm, a bit wider in small icons so that the keys stay visible
         final var height = size * 0.96;
         final var width = height * (small ? 0.9 : 0.82);
-        final var left = (size - width) / 2;
-        final var top = (size - height) / 2;
-        final var corner = width * 0.22;
-        g.setColor(RESIN_EDGE);
-        g.fill(new RoundRectangle2D.Double(left, top, width, height, corner, corner));
-        final var rim = Math.max(1.0, size / 48.0);
-        g.setColor(RESIN);
-        g.fill(new RoundRectangle2D.Double(left + rim, top + rim, width - 2 * rim, height - 2 * rim, corner,
-                corner));
+        final var head = new Rectangle2D.Double((size - width) / 2, (size - height) / 2, width, height);
+        drawCase(g, head, Math.max(1.0, size / 48.0));
 
         // The black glass over the display and the keyboard
-        final var glassLeft = left + width * 0.08;
-        final var glassWidth = width * 0.84;
-        final var glassTop = top + height * 0.07;
-        final var glassHeight = height * 0.86;
-        final var glassCorner = glassWidth * 0.1;
-        g.setColor(GLASS);
-        g.fill(new RoundRectangle2D.Double(glassLeft, glassTop, glassWidth, glassHeight, glassCorner,
-                glassCorner));
+        final var glass = new Rectangle2D.Double(head.x + width * 0.08, head.y + height * 0.07, width * 0.84,
+                height * 0.86);
+        fillRounded(g, GLASS, glass, glass.width * 0.1);
 
         // The LCD in the upper half
-        final var lcdLeft = glassLeft + glassWidth * 0.08;
-        final var lcdTop = glassTop + glassHeight * (small ? 0.08 : 0.16);
-        final var lcdWidth = glassWidth * 0.84;
-        final var lcdHeight = glassHeight * (small ? 0.36 : 0.3);
+        final var lcd = new Rectangle2D.Double(glass.x + glass.width * 0.08,
+                glass.y + glass.height * (small ? 0.08 : 0.16), glass.width * 0.84,
+                glass.height * (small ? 0.36 : 0.3));
         g.setColor(LCD);
-        g.fill(new Rectangle2D.Double(lcdLeft, lcdTop, lcdWidth, lcdHeight));
+        g.fill(lcd);
         if (!small) {
-            drawDigits(g, lcdLeft, lcdTop, lcdWidth, lcdHeight, medium);
+            drawDigits(g, lcd, detail);
         }
 
-        // The keyboard: four rows of four grey keys, the = key orange like its label
-        final var columns = small ? 3 : 4;
-        final var rows = small ? 2 : medium ? 3 : 4;
-        final var padX = glassWidth * 0.08;
-        final var keysTop = lcdTop + lcdHeight + glassHeight * 0.08;
-        final var keysBottom = glassTop + glassHeight - glassHeight * 0.06;
-        final var cellWidth = (glassWidth - 2 * padX) / columns;
-        final var cellHeight = (keysBottom - keysTop) / rows;
+        final var padding = glass.width * 0.08;
+        final var keysTop = lcd.y + lcd.height + glass.height * 0.08;
+        final var keysBottom = glass.y + glass.height - glass.height * 0.06;
+        drawKeys(g, new Rectangle2D.Double(glass.x + padding, keysTop, glass.width - 2 * padding,
+                keysBottom - keysTop), detail);
+    }
+
+    private static void drawCase(final Graphics2D g, final Rectangle2D.Double head, final double rim) {
+        final var corner = head.width * 0.22;
+        fillRounded(g, RESIN_EDGE, head, corner);
+        fillRounded(g, RESIN, new Rectangle2D.Double(head.x + rim, head.y + rim, head.width - 2 * rim,
+                head.height - 2 * rim), corner);
+    }
+
+    /// Draws the grey keys, the `=` key orange like its label.
+    private static void drawKeys(final Graphics2D g, final Rectangle2D.Double area, final Detail detail) {
+        final var small = detail == Detail.SMALL;
+        final var cellWidth = area.width / detail.keyColumns;
+        final var cellHeight = area.height / detail.keyRows;
         final var gapX = Math.max(1.0, cellWidth * (small ? 0.25 : 0.3));
         final var gapY = Math.max(1.0, cellHeight * (small ? 0.35 : 0.45));
-        for (var row = 0; row < rows; row++) {
-            for (var column = 0; column < columns; column++) {
-                final var last = row == rows - 1;
-                g.setColor(last && column == columns - 2 ? ORANGE : KEY);
-                final var x = glassLeft + padX + column * cellWidth + gapX / 2;
-                final var y = keysTop + row * cellHeight + gapY / 2;
-                final var w = cellWidth - gapX;
-                final var h = cellHeight - gapY;
-                g.fill(new RoundRectangle2D.Double(x, y, w, h, h, h));
+        for (var row = 0; row < detail.keyRows; row++) {
+            for (var column = 0; column < detail.keyColumns; column++) {
+                final var equalsKey = row == detail.keyRows - 1 && column == detail.keyColumns - 2;
+                final var key = new Rectangle2D.Double(area.x + column * cellWidth + gapX / 2,
+                        area.y + row * cellHeight + gapY / 2, cellWidth - gapX, cellHeight - gapY);
+                fillRounded(g, equalsKey ? ORANGE : KEY, key, key.height);
             }
         }
     }
 
+    private static void fillRounded(final Graphics2D g, final Color color, final Rectangle2D.Double shape,
+            final double corner) {
+        g.setColor(color);
+        g.fill(new RoundRectangle2D.Double(shape.x, shape.y, shape.width, shape.height, corner, corner));
+    }
+
     /// Draws the time 10:58 centred in seven segments, like the main line of the LCD.
-    private static void drawDigits(final Graphics2D g, final double left, final double top, final double width,
-            final double height, final boolean medium) {
-        final var digitHeight = height * 0.62;
+    private static void drawDigits(final Graphics2D g, final Rectangle2D.Double lcd, final Detail detail) {
+        final var digitHeight = lcd.height * 0.62;
         final var digitWidth = digitHeight * 0.5;
-        final var thickness = Math.max(1.0, digitHeight * (medium ? 0.16 : 0.12));
+        final var thickness = Math.max(1.0, digitHeight * (detail == Detail.MEDIUM ? 0.16 : 0.12));
         final var spacing = digitWidth * 0.4;
         final var colon = digitWidth * 0.6;
-        final var y = top + (height - digitHeight) / 2;
+        final var y = lcd.y + (lcd.height - digitHeight) / 2;
         final var total = DIGITS.length * digitWidth + (DIGITS.length - 2) * spacing + colon;
-        var x = left + (width - total) / 2;
+        var x = lcd.x + (lcd.width - total) / 2;
         g.setColor(SEGMENT);
         for (var i = 0; i < DIGITS.length; i++) {
-            final var segments = DIGITS[i];
-            final var middle = y + digitHeight / 2 - thickness / 2;
-            final var bottom = y + digitHeight - thickness;
-            final var right = x + digitWidth - thickness;
-            final var halfHeight = digitHeight / 2;
-            fillIf(g, segments[0], x, y, digitWidth, thickness);
-            fillIf(g, segments[1], right, y, thickness, halfHeight);
-            fillIf(g, segments[2], right, y + halfHeight, thickness, halfHeight);
-            fillIf(g, segments[3], x, bottom, digitWidth, thickness);
-            fillIf(g, segments[4], x, y + halfHeight, thickness, halfHeight);
-            fillIf(g, segments[5], x, y, thickness, halfHeight);
-            fillIf(g, segments[6], x, middle, digitWidth, thickness);
+            drawDigit(g, DIGITS[i], new Rectangle2D.Double(x, y, digitWidth, digitHeight), thickness);
             if (i == 1) {
                 // The colon between hours and minutes
                 final var dot = thickness;
@@ -164,6 +178,21 @@ public final class IconGenerator {
                 x += digitWidth + spacing;
             }
         }
+    }
+
+    private static void drawDigit(final Graphics2D g, final boolean[] segments, final Rectangle2D.Double cell,
+            final double thickness) {
+        final var middle = cell.y + cell.height / 2 - thickness / 2;
+        final var bottom = cell.y + cell.height - thickness;
+        final var right = cell.x + cell.width - thickness;
+        final var halfHeight = cell.height / 2;
+        fillIf(g, segments[0], cell.x, cell.y, cell.width, thickness);
+        fillIf(g, segments[1], right, cell.y, thickness, halfHeight);
+        fillIf(g, segments[2], right, cell.y + halfHeight, thickness, halfHeight);
+        fillIf(g, segments[3], cell.x, bottom, cell.width, thickness);
+        fillIf(g, segments[4], cell.x, cell.y + halfHeight, thickness, halfHeight);
+        fillIf(g, segments[5], cell.x, cell.y, thickness, halfHeight);
+        fillIf(g, segments[6], cell.x, middle, cell.width, thickness);
     }
 
     private static void fillIf(final Graphics2D g, final boolean on, final double x, final double y,

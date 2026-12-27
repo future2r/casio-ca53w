@@ -40,9 +40,12 @@ class WatchViewTest {
                 .toList();
     }
 
-    private void show(final String cells, final int points, final Set<Indicator> indicators, final int blinking,
-            final boolean blinkOn) {
-        this.lcd.show(new Display(cells, points, false, false, "  ", indicators, blinking), blinkOn);
+    private void show(final String cells, final int points, final Set<Indicator> indicators) {
+        this.lcd.show(new Display(cells, points, false, false, "  ", indicators, 0), true);
+    }
+
+    private void showBlinking(final String cells, final int blinking, final boolean blinkOn) {
+        this.lcd.show(new Display(cells, 0, false, false, "  ", Set.of(), blinking), blinkOn);
     }
 
     private long lit(final Class<? extends Shape> type) {
@@ -85,27 +88,27 @@ class WatchViewTest {
 
     @Test
     void blinkingCellsDisappearInTheDarkPhase() {
-        show("8      1", 0, Set.of(), 0b0000_0001, true);
+        showBlinking("8      1", 0b0000_0001, true);
         assertEquals(9, lit(Polygon.class));
-        show("8      1", 0, Set.of(), 0b0000_0001, false);
+        showBlinking("8      1", 0b0000_0001, false);
         assertEquals(2, lit(Polygon.class));
     }
 
     @Test
     void decimalPointFollowsItsCell() {
-        show("      15", 0, Set.of(), 0, true);
+        show("      15", 0, Set.of());
         assertEquals(0, lit(Rectangle.class));
-        show("      15", 0b0100_0000, Set.of(), 0, true);
+        show("      15", 0b0100_0000, Set.of());
         assertEquals(1, lit(Rectangle.class));
     }
 
     @Test
     void everyIndicatorHasItsSymbol() {
-        show("        ", 0, Set.of(), 0, true);
+        show("        ", 0, Set.of());
         final var always = visible();
         final var symbols = new ArrayList<Node>();
         for (final var indicator : Indicator.values()) {
-            show("        ", 0, Set.of(indicator), 0, true);
+            show("        ", 0, Set.of(indicator));
             final var shown = new ArrayList<>(visible());
             shown.removeAll(always);
             assertEquals(1, shown.size(), indicator.name());

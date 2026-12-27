@@ -70,6 +70,18 @@ public record Display(String cells, int points, boolean colon, boolean dash, Str
                 joiner.add(indicator == Indicator.CONSTANT ? "K" : indicator.name());
             }
         }
+        final var line = mainLine();
+        if (!line.isBlank()) {
+            joiner.add(line.strip());
+        }
+        if (!this.label.isBlank()) {
+            joiner.add(this.label);
+        }
+        return joiner.toString();
+    }
+
+    /// The main line with colon, dash and decimal points.
+    private String mainLine() {
         final var line = new StringBuilder();
         for (var cell = 0; cell < CELLS; cell++) {
             line.append(this.cells.charAt(cell));
@@ -83,12 +95,6 @@ public record Display(String cells, int points, boolean colon, boolean dash, Str
                 line.append('-');
             }
         }
-        if (!line.toString().isBlank()) {
-            joiner.add(line.toString().strip());
-        }
-        if (!this.label.isBlank()) {
-            joiner.add(this.label);
-        }
-        return joiner.toString();
+        return line.toString();
     }
 }

@@ -1,5 +1,9 @@
 package name.ulbricht.casio.ca53w;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -18,27 +22,52 @@ final class Beeper implements Buzzer {
     /// The single tone of the piezo buzzer in Hz.
     static final int TONE = 4096;
 
-    /// Short sounds as pairs of frequency (Hz, 0 = pause) and duration (ms).
-    enum Sound {
-        /// Key confirmation.
-        CLICK(TONE, 20),
-        /// Hourly time signal: two short beeps.
-        SIGNAL(TONE, 70, 0, 70, TONE, 70),
-        /// Stopwatch, every ten minutes: one beep.
-        ELAPSED(TONE, 120),
-        /// One part of the alarm pattern: a beep and the following pause; four beeps make a burst.
-        ALARM_BEEP(TONE, 60, 0, 60),
-        /// The pause after a burst of the alarm.
-        ALARM_PAUSE(0, 400);
+    /// A part of a sound.
+    ///
+    /// @param frequency the tone in Hz, 0 for a pause
+    /// @param millis    the duration
+    private record Note(int frequency, int millis) {
 
-        private final int[] notes;
-
-        Sound(final int... notes) {
-            this.notes = notes;
+        static Note beep(final int millis) {
+            return new Note(TONE, millis);
         }
 
-        int[] notes() {
-            return this.notes;
+        static Note pause(final int millis) {
+            return new Note(0, millis);
+        }
+
+        /// The duration in samples.
+        int length() {
+            return (int) (RATE * this.millis / 1000);
+        }
+
+        /// The sample of the square wave at a position; a pause is silent.
+        short sample(final int position) {
+            if (this.frequency == 0) {
+                return 0;
+            }
+            final double period = RATE / this.frequency;
+            return position % period < period / 2 ? AMPLITUDE : -AMPLITUDE;
+        }
+    }
+
+    /// The sounds as sequences of beeps and pauses.
+    enum Sound {
+        /// Key confirmation.
+        CLICK(Note.beep(20)),
+        /// Hourly time signal: two short beeps.
+        SIGNAL(Note.beep(70), Note.pause(70), Note.beep(70)),
+        /// Stopwatch, every ten minutes: one beep.
+        ELAPSED(Note.beep(120)),
+        /// One part of the alarm pattern: a beep and the following pause; four beeps make a burst.
+        ALARM_BEEP(Note.beep(60), Note.pause(60)),
+        /// The pause after a burst of the alarm.
+        ALARM_PAUSE(Note.pause(400));
+
+        private final List<Note> notes;
+
+        Sound(final Note... notes) {
+            this.notes = List.of(notes);
         }
     }
 
@@ -46,8 +75,10 @@ final class Beeper implements Buzzer {
     private static final short AMPLITUDE = 5000;
     private static final int ALARM_BEEPS = 4;
 
+    private static final int BYTES_PER_SAMPLE = 2;
+
     /// Line buffer and trailing silence: 50 ms.
-    static final int BUFFER_FRAMES = (int) RATE / 20;
+    static final int BUFFER_BYTES = (int) RATE / 20 * BYTES_PER_SAMPLE;
 
     private final BlockingQueue<Sound> queue = new LinkedBlockingQueue<>();
     private volatile boolean alarm;
@@ -81,9 +112,9 @@ final class Beeper implements Buzzer {
     }
 
     private void run() {
-        final var format = new AudioFormat(RATE, 16, 1, true, false);
+        final var format = new AudioFormat(RATE, 8 * BYTES_PER_SAMPLE, 1, true, false);
         try (var line = AudioSystem.getSourceDataLine(format)) {
-            line.open(format, BUFFER_FRAMES * 2);
+            line.open(format, BUFFER_BYTES);
             while (true) {
                 if (this.alarm) {
                     playAlarm(line);
@@ -91,7 +122,7 @@ final class Beeper implements Buzzer {
                 }
                 final var sound = this.queue.poll(20, TimeUnit.MILLISECONDS);
                 if (sound != null) {
-                    play(line, synthesize(sound, true));
+                    play(line, synthesizeWithSilence(sound));
                 }
             }
         } catch (final LineUnavailableException | IllegalArgumentException e) {
@@ -103,8 +134,8 @@ final class Beeper implements Buzzer {
 
     /// Plays the alarm pattern in short parts, so that it stops soon after it is switched off.
     private void playAlarm(final SourceDataLine line) {
-        final var beep = synthesize(Sound.ALARM_BEEP, false);
-        final var pause = synthesize(Sound.ALARM_PAUSE, false);
+        final var beep = synthesize(Sound.ALARM_BEEP);
+        final var pause = synthesize(Sound.ALARM_PAUSE);
         line.start();
         while (this.alarm) {
             for (var i = 0; i < ALARM_BEEPS && this.alarm; i++) {
@@ -114,7 +145,7 @@ final class Beeper implements Buzzer {
                 line.write(pause, 0, pause.length);
             }
         }
-        final var silence = new byte[BUFFER_FRAMES * 2];
+        final var silence = new byte[BUFFER_BYTES];
         line.write(silence, 0, silence.length);
         line.drain();
         line.stop();
@@ -129,29 +160,22 @@ final class Beeper implements Buzzer {
         line.stop();
     }
 
+    /// Returns the samples of a sound followed by one buffer of silence, so that the line buffer holds
+    /// nothing but silence once the sound has been played.
+    static byte[] synthesizeWithSilence(final Sound sound) {
+        final var samples = synthesize(sound);
+        return Arrays.copyOf(samples, samples.length + BUFFER_BYTES);
+    }
+
     /// Returns the 16 bit little endian samples of a sound.
-    ///
-    /// @param sound    the sound
-    /// @param silence  whether one buffer of silence follows, so that the line buffer holds nothing
-    ///                 but silence once the sound has been played
-    /// @return the samples
-    static byte[] synthesize(final Sound sound, final boolean silence) {
-        final var notes = sound.notes();
-        var total = silence ? BUFFER_FRAMES : 0;
-        for (var i = 1; i < notes.length; i += 2) {
-            total += (int) (RATE * notes[i] / 1000);
-        }
-        final var out = new byte[total * 2];
-        var position = 0;
-        for (var i = 0; i < notes.length; i += 2) {
-            final var length = (int) (RATE * notes[i + 1] / 1000);
-            final double period = notes[i] > 0 ? RATE / notes[i] : 0;
-            for (var sample = 0; sample < length; sample++, position += 2) {
-                final var value = period == 0 ? 0 : sample % period < period / 2 ? AMPLITUDE : (short) -AMPLITUDE;
-                out[position] = (byte) value;
-                out[position + 1] = (byte) (value >> 8);
+    static byte[] synthesize(final Sound sound) {
+        final var length = sound.notes.stream().mapToInt(Note::length).sum();
+        final var samples = ByteBuffer.allocate(length * BYTES_PER_SAMPLE).order(ByteOrder.LITTLE_ENDIAN);
+        for (final var note : sound.notes) {
+            for (var position = 0; position < note.length(); position++) {
+                samples.putShort(note.sample(position));
             }
         }
-        return out;
+        return samples.array();
     }
 }

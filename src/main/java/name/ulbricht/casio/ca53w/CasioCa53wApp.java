@@ -48,6 +48,25 @@ public final class CasioCa53wApp extends Application {
     /// Shows the primary stage.
     @Override
     public void start(final Stage primaryStage) {
+        createWatch();
+        final var scene = createScene();
+        primaryStage.setScene(scene);
+        primaryStage.setTitle("Casio CA-53W-1");
+        primaryStage.setMinWidth(WatchView.WIDTH / 2);
+        primaryStage.setMinHeight(WatchView.HEIGHT / 2);
+        AppIcons.apply(primaryStage);
+        primaryStage.setOnHidden(event -> this.settings.saveWindow(scene.getWidth(), scene.getHeight()));
+        primaryStage.focusedProperty().addListener((property, before, focused) -> {
+            if (!focused) {
+                this.keys.releaseAll();
+            }
+        });
+        startFrameTimer();
+        primaryStage.show();
+    }
+
+    /// Creates the watch with its saved state, its view and the input that connects the two.
+    private void createWatch() {
         final var clock = InstantSource.system();
         final var zone = ZoneId.systemDefault().getRules().getOffset(clock.instant());
         this.settings = new Settings(Preferences.userRoot().node("name/ulbricht/casio-ca53w"));
@@ -55,7 +74,9 @@ public final class CasioCa53wApp extends Application {
         this.saved = this.watch.settings();
         this.keys = new KeyInput(this.watch, (key, pressed) -> this.view.setPressed(key, pressed), System::nanoTime);
         this.view = new WatchView(this.keys::press, this.keys::release);
+    }
 
+    private Scene createScene() {
         final var root = new StackPane(this.view);
         // The size may have been stored on a larger screen
         final var screen = Screen.getPrimary().getVisualBounds();
@@ -63,28 +84,19 @@ public final class CasioCa53wApp extends Application {
                 this.settings.width(WatchView.WIDTH * INITIAL_SCALE, screen.getWidth() - WINDOW_FRAME),
                 this.settings.height(WatchView.HEIGHT * INITIAL_SCALE, screen.getHeight() - WINDOW_FRAME),
                 BACKGROUND);
-        primaryStage.setOnHidden(event -> this.settings.saveWindow(scene.getWidth(), scene.getHeight()));
         bindScale(root, this.view);
         scene.addEventFilter(KeyEvent.KEY_PRESSED, this.keys::keyPressed);
         scene.addEventFilter(KeyEvent.KEY_RELEASED, this.keys::keyReleased);
-        primaryStage.focusedProperty().addListener((property, before, focused) -> {
-            if (!focused) {
-                this.keys.releaseAll();
-            }
-        });
+        return scene;
+    }
 
-        primaryStage.setScene(scene);
-        primaryStage.setTitle("Casio CA-53W-1");
-        primaryStage.setMinWidth(WatchView.WIDTH / 2);
-        primaryStage.setMinHeight(WatchView.HEIGHT / 2);
-        AppIcons.apply(primaryStage);
+    private void startFrameTimer() {
         new AnimationTimer() {
             @Override
             public void handle(final long now) {
                 update(now);
             }
         }.start();
-        primaryStage.show();
     }
 
     /// Keeps the drawing as large as the window allows, in its proportions.

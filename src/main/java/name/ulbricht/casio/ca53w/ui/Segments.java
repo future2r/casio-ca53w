@@ -97,25 +97,26 @@ final class Segments {
     /// @return the corners of the polygon
     static double[] outline(final int segment, final double x, final double y, final double width,
             final double height, final double thickness, final double slant) {
-        final var t = thickness;
-        final var half = t / 2;
-        final var gap = t * 0.15;
+        final var half = thickness / 2;
+        final var gap = thickness * 0.15;
         final var middle = y + height / 2;
         final var right = x + width;
         final var bottom = y + height;
         final var centre = x + width / 2;
+        final var centreThickness = thickness * 0.8;
         final var points = switch (segment) {
-            case A -> horizontal(x + gap, right - gap, y + half, t);
-            case G -> horizontal(x + gap, right - gap, middle, t);
-            case D -> horizontal(x + gap, right - gap, bottom - half, t);
-            case F -> vertical(x + half, y + gap, middle - gap, t);
-            case E -> vertical(x + half, middle + gap, bottom - gap, t);
-            case B -> vertical(right - half, y + gap, middle - gap, t);
-            case C -> vertical(right - half, middle + gap, bottom - gap, t);
-            case H -> vertical(centre, y + t + gap, middle - half - gap, t * 0.8);
-            case I -> vertical(centre, middle + half + gap, bottom - t - gap, t * 0.8);
+            case A -> horizontal(x + gap, right - gap, y + half, thickness);
+            case G -> horizontal(x + gap, right - gap, middle, thickness);
+            case D -> horizontal(x + gap, right - gap, bottom - half, thickness);
+            case F -> vertical(x + half, y + gap, middle - gap, thickness);
+            case E -> vertical(x + half, middle + gap, bottom - gap, thickness);
+            case B -> vertical(right - half, y + gap, middle - gap, thickness);
+            case C -> vertical(right - half, middle + gap, bottom - gap, thickness);
+            case H -> vertical(centre, y + thickness + gap, middle - half - gap, centreThickness);
+            case I -> vertical(centre, middle + half + gap, bottom - thickness - gap, centreThickness);
             default -> throw new IllegalArgumentException("No segment " + segment);
         };
+        // Lean every corner to the right by its height above the bottom
         for (var i = 0; i < points.length; i += 2) {
             points[i] += (bottom - points[i + 1]) * slant;
         }
@@ -123,17 +124,31 @@ final class Segments {
     }
 
     /// A horizontal segment with pointed ends.
-    private static double[] horizontal(final double left, final double right, final double y, final double t) {
-        final var half = t / 2;
-        return new double[] {left, y, left + half, y - half, right - half, y - half, right, y, right - half, y + half,
-            left + half, y + half};
+    private static double[] horizontal(final double left, final double right, final double y,
+            final double thickness) {
+        final var half = thickness / 2;
+        return new double[] {
+            left, y,
+            left + half, y - half,
+            right - half, y - half,
+            right, y,
+            right - half, y + half,
+            left + half, y + half,
+        };
     }
 
     /// A vertical segment with pointed ends.
-    private static double[] vertical(final double x, final double top, final double bottom, final double t) {
-        final var half = t / 2;
-        return new double[] {x, top, x + half, top + half, x + half, bottom - half, x, bottom, x - half, bottom - half,
-            x - half, top + half};
+    private static double[] vertical(final double x, final double top, final double bottom,
+            final double thickness) {
+        final var half = thickness / 2;
+        return new double[] {
+            x, top,
+            x + half, top + half,
+            x + half, bottom - half,
+            x, bottom,
+            x - half, bottom - half,
+            x - half, top + half,
+        };
     }
 
     private static int bits(final int... segments) {
